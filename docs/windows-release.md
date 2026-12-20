@@ -52,8 +52,51 @@ When your test passes, substitute your itch project slug and upload:
 ~~~
 
 Use **-WhatIf** to preview a publish command without uploading. Check that the
-dashboard lists **windows-dev** after the upload processes. A build command or
-Git merge alone does not publish to itch.io.
+dashboard lists **windows-dev** after the upload processes. If automatic
+publishing is enabled below, don't manually publish over the same dev channel
+while a CI upload is in progress.
+
+## Automatically publish dev builds after a PR merge
+
+The [Publish Windows dev workflow](../.github/workflows/publish-windows-dev.yml)
+uses a standard GitHub-hosted Ubuntu runner and builds a Windows x64 Unity
+player using GameCI. You don't need to keep your PC on. Standard hosted
+runners are free for public repositories. The finished player goes only to
+restricted itch.io, never to public GitHub artifacts.
+
+1. Protect **dev** and **stable** (the production branch). On this personal
+   repository, use an active [branch ruleset](https://github.com/shhhwepsss/game/settings/rules)
+   with exact targets **dev** and **stable**. Allow **Repository admin** to
+   bypass **For pull requests only**. Enable **Restrict updates**,
+   **Restrict deletions**, and **Block force pushes**. Do not add a write-role
+   or app bypass. This lets the owner merge a PR while blocking direct pushes.
+2. Follow [GameCI's Personal license setup](https://game.ci/docs/github/activation/).
+   Add **UNITY_LICENSE**, **UNITY_EMAIL**, **UNITY_PASSWORD**, and the
+   [itch.io API key](https://itch.io/docs/butler/login.html) **BUTLER_API_KEY**
+   under [Actions repository secrets](https://github.com/shhhwepsss/game/settings/secrets/actions).
+   Enter the values there yourself. Never commit them or paste them in chat.
+3. Set the repository Actions **variable** **ITCH_DEV_AUTO_PUBLISH** to
+   **true**. Remove the variable or set it to **false** to stop new releases.
+4. Test feature changes locally and merge the PR into **dev** as
+   **shhhwepsss**. Direct pushes and builds superseded before upload are skipped;
+   if a run fails, check **Actions → Publish Windows dev to itch.io**.
+   A successful upload creates or updates **windows-dev** once itch.io
+   finishes processing it.
+
+Each upload has a version like **0.1.0-dev.42.1** and includes
+**storm-ring-build.txt** with the exact source SHA. If you want to move a
+hosted build to stable later, download and keep its ZIP from restricted
+itch.io before the next dev upload replaces it. The hosted runner does not
+retain that ZIP. To promote it manually, use the same tested files, verify
+the embedded commit matches the approved dev commit, and merge that source
+into **stable** before uploading the extracted download folder with Butler
+to **shhhwepsss/storm-ring:windows-stable**. The local **PublishStable** script
+below is only for local builds with its local receipt. CI never uploads to
+**windows-stable**.
+
+Keep **windows-dev** if friends will test upcoming changes. A new playtest
+replaces the dev build on the same channel; it does not create a new channel.
+Use **windows-stable** for the approved release.
 
 ## Install from the itch desktop app
 

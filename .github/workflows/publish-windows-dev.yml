@@ -1,0 +1,135 @@
+name: Publish Windows dev to itch.io
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  publish:
+    if: >-
+      ${{ github.repository == 'shhhwepsss/game' &&
+          github.event.repository.private == false &&
+          !github.event.deleted && !github.event.forced &&
+          vars.ITCH_DEV_AUTO_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: storm-ring-windows-dev
+      cancel-in-progress: false
+    steps:
+      - name: Confirm the owner merged a PR into dev
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100")
+            while IFS= read -r number; do
+              pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")
+              if jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                .merged == true and .base.ref == "dev" and
+                .base.repo.full_name == $repo and .merge_commit_sha == $sha and
+                .merged_by.login == "shhhwepsss"
+              ' <<<"$pr" >/dev/null; then
+                {
+                  echo "publish=true"
+                  echo "version=0.1.0-dev.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+                } >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done < <(jq -r '.[] | select(.state == "closed" and .base.ref == "dev") | .number' <<<"$prs")
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          echo "No owner-merged PR matches this dev push; skipping."
+
+      - name: Check out the merged commit
+        if: steps.merge.outputs.publish == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          lfs: true
+          persist-credentials: false
+
+      - name: Verify that LFS assets are present
+        if: steps.merge.outputs.publish == 'true'
+        run: |
+          files=$(git lfs ls-files)
+          if grep -Eq '^[0-9a-f]+ - ' <<<"$files"; then
+            echo "::error::Some Git LFS assets are still pointers."
+            exit 1
+          fi
+
+      - name: Build Windows x64 with Unity
+        if: steps.merge.outputs.publish == 'true'
+        uses: game-ci/unity-builder@adaf7cd8f42fd48fbbf2d4f5f67ca30d87f819f1 # v5.0.1
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: StandaloneWindows64
+          versioning: None
+          buildName: StormRing
+          buildsPath: Builds/ci
+          allowDirtyBuild: false
+
+      - name: Verify the player and stage the release files
+        if: steps.merge.outputs.publish == 'true'
+        env:
+          BUILD_VERSION: ${{ steps.merge.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' -t players < <(find Builds/ci/StandaloneWindows64 -type f -name StormRing.exe -print0)
+          if [ "${#players[@]}" -ne 1 ]; then
+            echo "::error::Expected one StormRing.exe in the Unity output."
+            exit 1
+          fi
+          source_dir=$(dirname "${players[0]}")
+          test -s "$source_dir/StormRing.exe"
+          test -s "$source_dir/UnityPlayer.dll"
+          test -d "$source_dir/StormRing_Data"
+          mkdir "$RUNNER_TEMP/storm-ring-release"
+          rsync -r --exclude='*BackUpThisFolder_ButDontShipItWithYourGame*' \
+            --exclude='*BurstDebugInformation_DoNotShip*' \
+            "$source_dir/" "$RUNNER_TEMP/storm-ring-release/"
+          printf 'Version: %s\nCommit: %s\n' "$BUILD_VERSION" "$GITHUB_SHA" \
+            >"$RUNNER_TEMP/storm-ring-release/storm-ring-build.txt"
+
+      - name: Install Butler
+        if: steps.merge.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default \
+            -o "$RUNNER_TEMP/butler.zip"
+          unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
+          chmod +x "$RUNNER_TEMP/butler/butler"
+          "$RUNNER_TEMP/butler/butler" -V
+
+      - name: Publish to windows-dev if this commit is still current
+        if: steps.merge.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ steps.merge.outputs.version }}
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/dev" --jq .commit.sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "Dev has advanced. Skipping this older build."
+            exit 0
+          fi
+          if [ -z "$BUTLER_API_KEY" ]; then
+            echo "::error::Set the BUTLER_API_KEY Actions secret."
+            exit 1
+          fi
+          unset GH_TOKEN
+          "$RUNNER_TEMP/butler/butler" push "$RUNNER_TEMP/storm-ring-release" \
+            shhhwepsss/storm-ring:windows-dev --userversion "$BUILD_VERSION"
+          echo "Uploaded $BUILD_VERSION ($GITHUB_SHA) to windows-dev; check processing on itch.io." >>"$GITHUB_STEP_SUMMARY"
