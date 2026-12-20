@@ -1,0 +1,66 @@
+name: Pull request tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portable-tests-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Portable logic tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+          persist-credentials: false
+
+      - name: Verify the test selector
+        shell: pwsh
+        run: ./scripts/Test-ModuleSelection.ps1
+
+      - name: Select tests from the PR merge commit
+        id: plan
+        shell: pwsh
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $plan = ./scripts/run-tests.ps1 -BaseRef $env:PR_BASE_SHA -DotNetPlan | ConvertFrom-Json
+          if ($plan.run -isnot [bool] -or $plan.filter -isnot [string]) {
+            throw 'The portable test selector returned an invalid plan.'
+          }
+
+          "run=$($plan.run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "filter=$($plan.filter)" >> $env:GITHUB_OUTPUT
+
+          if (!$plan.run) {
+            'No portable logic tests selected for the changed paths.' >> $env:GITHUB_STEP_SUMMARY
+          } elseif ($plan.filter) {
+            "Selected portable logic tests with filter: $($plan.filter)" >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            'Selected all portable logic tests.' >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.plan.outputs.run == 'true'
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run selected portable logic tests
+        if: steps.plan.outputs.run == 'true'
+        shell: pwsh
+        env:
+          TEST_FILTER: ${{ steps.plan.outputs.filter }}
+        run: |
+          $testArguments = @('test', 'DotNet/PowerFantasy.Logic.Tests.csproj')
+          if ($env:TEST_FILTER) {
+            $testArguments += @('--filter', $env:TEST_FILTER)
+          }
+          dotnet @testArguments -- RunConfiguration.TreatNoTestsAsError=true

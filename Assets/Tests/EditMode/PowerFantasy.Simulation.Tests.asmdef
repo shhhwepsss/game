@@ -1,0 +1,7 @@
+{
+  "name": "PowerFantasy.Simulation.Tests",
+  "references": ["PowerFantasy.Simulation"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "noEngineReferences": true
+}

@@ -25,6 +25,9 @@
 ExportedObj/
 .consulo/
 *.csproj
+!/DotNet/PowerFantasy.Logic.Tests.csproj
+/DotNet/bin/
+/DotNet/obj/
 *.unityproj
 *.sln
 *.suo

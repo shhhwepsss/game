@@ -1,0 +1,4 @@
+{
+  "name": "PowerFantasy.Runtime",
+  "references": ["PowerFantasy.Simulation", "Unity.InputSystem", "UnityEngine.UI"]
+}
