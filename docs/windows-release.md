@@ -52,8 +52,47 @@ When your test passes, substitute your itch project slug and upload:
 ~~~
 
 Use **-WhatIf** to preview a publish command without uploading. Check that the
-dashboard lists **windows-dev** after the upload processes. A build command or
-Git merge alone does not publish to itch.io.
+dashboard lists **windows-dev** after the upload processes. If automatic
+publishing is enabled below, don't manually publish over the same dev channel
+while a CI upload is in progress.
+
+## Automatically publish dev builds after a PR merge
+
+The [Publish Windows dev workflow](../.github/workflows/publish-windows-dev.yml)
+uses your Windows PC as a GitHub Actions runner. It doesn't use paid build
+minutes or GitHub artifact storage. The PC must be on and its runner online.
+The Windows build runs again after merge; the merge is the approval to send
+that build to the **dev** playtest channel, not to **stable**.
+
+1. Make the GitHub repository **private before registering the runner**.
+   Only give repository access to people you trust to run code on the build
+   PC. Friends who only play the game need itch.io access, not GitHub access.
+   Do not register this runner against a public repository.
+2. In [Settings → Actions → Runners](https://github.com/shhhwepsss/game/settings/actions/runners),
+   add a single Windows x64 self-hosted runner and give it the custom label
+   **storm-ring-unity**. Run it as a non-admin Windows user that has activated
+   the pinned Unity editor through Unity Hub. Make sure that user can run
+   PowerShell 7, Git LFS, and Butler from PATH; restart the runner if PATH changes.
+3. In [Actions secrets and variables](https://github.com/shhhwepsss/game/settings/secrets/actions),
+   add the [itch.io API key](https://itch.io/docs/butler/login.html) as the
+   repository secret **BUTLER_API_KEY**. Add the repository **variable**
+   **ITCH_DEV_AUTO_PUBLISH** with the value **true** to turn publishing on.
+   Remove the variable or set it to **false** to stop new publishing jobs.
+4. Test feature changes locally and merge the PR into **dev**. Check
+   **Actions → Publish Windows dev to itch.io**. The workflow verifies the pushed
+   commit matches a merged PR targeting dev. Direct pushes and a build whose
+   commit is no longer the tip of dev before upload are skipped. A failed
+   build is not uploaded; rerun the job while that commit is still at the tip,
+   or merge a fix. Until the first successful upload, the launcher has no
+   compatible files to show.
+
+Each upload has a version such as **0.1.0-dev.42.1** (workflow run and attempt).
+The Windows runner keeps the exact ZIP, manifest, and dev upload receipt in
+**%LOCALAPPDATA%/StormRing/DevReleases/<version>** for its Windows user. To
+promote one of those builds, copy that version folder into **Builds/windows/**
+in your stable checkout and follow the stable steps below. Keep the approved
+ZIP; periodically remove local builds you no longer need. CI never uploads to
+**windows-stable**.
 
 ## Install from the itch desktop app
 
