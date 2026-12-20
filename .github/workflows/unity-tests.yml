@@ -1,0 +1,73 @@
+name: Unity tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Unity test mode
+        required: true
+        default: All
+        type: choice
+        options:
+          - All
+          - EditMode
+          - PlayMode
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unity ${{ matrix.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(inputs.mode == 'All' && '["EditMode","PlayMode"]' || format('["{0}"]', inputs.mode)) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Check Unity license configuration
+        shell: bash
+        env:
+          HAS_UNITY_LICENSE: ${{ secrets.UNITY_LICENSE != '' || secrets.UNITY_SERIAL != '' }}
+        run: |
+          if [ "$HAS_UNITY_LICENSE" != true ]; then
+            echo "::error::Configure Unity license secrets before running Unity tests."
+            exit 1
+          fi
+
+      - name: Run Unity tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          testMode: ${{ matrix.mode }}
+          coverageEnabled: false
+          artifactsPath: test-results
+
+      - name: Verify that Unity executed tests
+        shell: pwsh
+        run: |
+          $executed = 0
+          foreach ($file in (Get-ChildItem test-results -Filter '*.xml' -Recurse -File)) {
+            [xml] $report = Get-Content -LiteralPath $file.FullName -Raw
+            $executed += [int] $report.'test-run'.passed + [int] $report.'test-run'.failed
+          }
+          if ($executed -eq 0) { throw 'Unity did not report any executed tests.' }
+
+      - name: Upload Unity test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-${{ matrix.mode }}
+          path: test-results
+          if-no-files-found: ignore

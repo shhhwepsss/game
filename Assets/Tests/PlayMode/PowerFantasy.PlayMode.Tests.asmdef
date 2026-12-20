@@ -1,0 +1,6 @@
+{
+  "name": "PowerFantasy.PlayMode.Tests",
+  "references": ["PowerFantasy.Runtime", "PowerFantasy.Simulation", "Unity.InputSystem", "UnityEngine.UI"],
+  "includePlatforms": [],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
