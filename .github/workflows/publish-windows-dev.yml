@@ -10,19 +10,59 @@ permissions:
 
 jobs:
   publish:
-    if: >-
-      ${{ github.repository == 'shhhwepsss/game' &&
-          github.event.repository.private == false &&
-          !github.event.deleted && !github.event.forced &&
-          vars.ITCH_DEV_AUTO_PUBLISH == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
       group: storm-ring-windows-dev
       cancel-in-progress: false
     steps:
+      - name: Explain whether publishing is enabled
+        id: preflight
+        env:
+          REPO_OK: ${{ github.repository == 'shhhwepsss/game' }}
+          PUBLIC_OK: ${{ github.event.repository.private == false }}
+          NOT_DELETED: ${{ !github.event.deleted }}
+          NOT_FORCED: ${{ !github.event.forced }}
+          PUBLISH_FLAG_SET: ${{ vars.ITCH_DEV_AUTO_PUBLISH != '' }}
+          PUBLISH_FLAG_OK: ${{ vars.ITCH_DEV_AUTO_PUBLISH == 'true' }}
+        run: |
+          set -euo pipefail
+          verdict=true
+          rows=()
+          record() {
+            local label="$1" ok="$2" detail="$3"
+            if [[ "$ok" == true ]]; then
+              rows+=("| $label | Pass |")
+            else
+              verdict=false
+              rows+=("| $label | Blocked: $detail |")
+              echo "::notice title=Publish check blocked::$label: $detail"
+            fi
+          }
+          record 'Expected repository' "$REPO_OK" 'This workflow only publishes from shhhwepsss/game.'
+          record 'Public repository' "$PUBLIC_OK" 'The push payload did not pass the public-repository check.'
+          record 'Branch not deleted' "$NOT_DELETED" 'The push event represents a branch deletion.'
+          record 'Not a force push' "$NOT_FORCED" 'The push event is flagged as forced.'
+          flag_detail='The Actions variable is present but its value does not match true.'
+          if [[ "$PUBLISH_FLAG_SET" != true ]]; then
+            flag_detail='No non-empty Actions variable is visible to this run. Check repository Actions Variables, not Secrets or Environment Variables.'
+          fi
+          record 'ITCH_DEV_AUTO_PUBLISH' "$PUBLISH_FLAG_OK" "$flag_detail"
+          {
+            echo '### Windows dev publish preflight'
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            printf '%s\n' "${rows[@]}"
+            if [[ "$verdict" != true ]]; then
+              echo
+              echo 'Build and upload were not attempted.'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "eligible=$verdict" >>"$GITHUB_OUTPUT"
+
       - name: Confirm the owner merged a PR into dev
         id: merge
+        if: steps.preflight.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
