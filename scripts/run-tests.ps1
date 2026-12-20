@@ -31,6 +31,7 @@ $pathModules = [ordered]@{
     '^Assets/Scripts/View/TargetLockView\.cs$' = @('TargetLock', 'Hud')
     '^Assets/Scripts/View/DuelHudView\.cs$' = 'Hud'
     '^Assets/Scripts/(View/FlightMenuView|Bridge/FlightMenuController)\.cs$' = 'Menu'
+    '^Assets/Editor/WindowsRelease\.cs$' = 'Menu'
     '^Assets/Scripts/View/StormRingGeometry\.cs$' = @('Arena', 'Camera', 'TargetLock', 'Hud')
     '^Assets/Scripts/View/FlightPrototypeVisuals\.cs$|^Assets/(Shaders|Textures)/' = @('Arena', 'Camera', 'Combat', 'Hud')
     '^Assets/Scripts/Bridge/FighterSimulationRunner\.cs$' = @('FlightControls', 'Arena', 'Camera', 'Combat', 'TargetLock', 'Hud')
