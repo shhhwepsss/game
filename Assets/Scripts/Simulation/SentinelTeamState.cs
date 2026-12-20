@@ -68,7 +68,8 @@ namespace PowerFantasy.Simulation
     {
         Standard,
         Burst,
-        Heavy
+        Heavy,
+        Warden
     }
 
     public readonly struct SentinelAttackProfile

@@ -19,6 +19,7 @@ namespace PowerFantasy.Runtime
         private readonly List<EnergyBolt> enemyBolts = new List<EnergyBolt>();
         private EnergyAttackCycle attackCycle;
         private SentinelTeamState sentinelTeam;
+        private WardenFightState warden;
         private Enemy[] enemies;
         private FighterState spawnState;
         private int selectedEnemy = -1;
@@ -39,6 +40,10 @@ namespace PowerFantasy.Runtime
         public int EnemyHealth { get; private set; }
         public int EnemyCount => enemies.Length;
         internal bool IsWardenDuel { get; private set; }
+        public WardenFightState WardenFight => warden;
+        internal Vector3 WardenCore => enemies[0].Center;
+        internal int WardenBlockCount { get; private set; }
+        internal Vector3 LastWardenBlockPoint { get; private set; }
         public CombatDifficulty RoundDifficulty { get; private set; } = CombatDifficulty.Normal;
         public bool RoundFinished => PlayerHealth == 0 || EnemyHealth == 0;
         public float ChargeProgress => attackCycle.ChargeRemaining > 0f
@@ -99,9 +104,16 @@ namespace PowerFantasy.Runtime
             burstShotsRemaining = 0;
             timeToBurstShot = 0f;
             PlayerHealth = PlayerMaxHealth;
-            EnemyHealth = EnemyMaxHealth * enemies.Length;
+            EnemyHealth = IsWardenDuel ? WardenFightState.SealCount : EnemyMaxHealth * enemies.Length;
             foreach (var enemy in enemies)
                 enemy.Reset();
+            warden = IsWardenDuel
+                ? WardenFightState.Start(WardenCore.ToNumerics(), spawnState.Position)
+                : default;
+            if (IsWardenDuel)
+                ApplyWardenFacing();
+            WardenBlockCount = 0;
+            LastWardenBlockPoint = Vector3.zero;
             HitCount = PlayerHitCount = 0;
             InterruptCount = 0;
             LastInterruptPoint = Vector3.zero;
@@ -121,6 +133,12 @@ namespace PowerFantasy.Runtime
                 settings.ReadArenaTuning());
 
             Vector3 playerCenter = CurrentState.Position.ToUnity() + Vector3.up * 0.35f;
+            if (IsWardenDuel)
+            {
+                AdvanceWarden(playerCenter, deltaTime);
+                return;
+            }
+
             for (int index = 0; index < enemies.Length; index++)
                 enemies[index].Advance(sentinelTeam.IsEngaged && index != sentinelTeam.ShooterIndex, deltaTime);
 
@@ -135,6 +153,37 @@ namespace PowerFantasy.Runtime
 
             AdvanceSentinelAttack(playerCenter, deltaTime);
             AdvancePlayerAttack(deltaTime, playerCenter);
+        }
+
+        private void AdvanceWarden(Vector3 playerCenter, float deltaTime)
+        {
+            Vector3 previousCenter = PreviousState.Position.ToUnity() + Vector3.up * 0.35f;
+            if (warden.Step(deltaTime, WardenCore.ToNumerics(), previousCenter.ToNumerics(),
+                playerCenter.ToNumerics(), RoundDifficulty))
+                DamagePlayer(1, playerCenter);
+
+            ApplyWardenFacing();
+            if (PlayerHealth == 0)
+                return;
+            AdvancePlayerBolts(deltaTime);
+            UpdateTargetSelection();
+            if (EnemyHealth > 0)
+                AdvancePlayerAttack(deltaTime, playerCenter);
+        }
+
+        private void ApplyWardenFacing()
+        {
+            // Gap rotation belongs to the spell, not the whole Warden mesh.
+            var normal = warden.Normal.ToUnity();
+            Vector3 up = Mathf.Abs(Vector3.Dot(normal, Vector3.up)) > 0.99f ? Vector3.forward : Vector3.up;
+            enemies[0].Model.rotation = Quaternion.LookRotation(normal, up);
+        }
+
+        private void DamagePlayer(int damage, Vector3 position)
+        {
+            PlayerHealth = Mathf.Max(0, PlayerHealth - damage);
+            PlayerHitCount++;
+            LastPlayerHitPoint = position;
         }
 
         private void AdvanceSentinelAttack(Vector3 playerCenter, float deltaTime)
@@ -349,11 +398,21 @@ namespace PowerFantasy.Runtime
                 {
                     activeBolts.RemoveAt(boltIndex);
                     var enemy = enemies[hitEnemy];
+                    if (IsWardenDuel && !warden.TryBreakSeal(enemy.Center.ToNumerics(), closestHit.Bolt.Position))
+                    {
+                        WardenBlockCount++;
+                        LastWardenBlockPoint = closestHit.Bolt.Position.ToUnity();
+                        continue;
+                    }
+
                     enemy.TakeHit();
                     EnemyHealth--;
-                    if (!sentinelTeam.IsEngaged && EnemyHealth > 0)
-                        sentinelTeam.Engage(FindNextLivingEnemy(hitEnemy, direction: 1));
-                    RecordInterrupt(hitEnemy, enemy.Model.position);
+                    if (!IsWardenDuel)
+                    {
+                        if (!sentinelTeam.IsEngaged && EnemyHealth > 0)
+                            sentinelTeam.Engage(FindNextLivingEnemy(hitEnemy, direction: 1));
+                        RecordInterrupt(hitEnemy, enemy.Model.position);
+                    }
                     HitCount++;
                     LastHitEnemyIndex = hitEnemy;
                     LastHitPoint = closestHit.Bolt.Position.ToUnity();
@@ -384,11 +443,7 @@ namespace PowerFantasy.Runtime
                     playerDisplacement);
                 StoreBoltStep(enemyBolts, index, step);
                 if (step.Hit && PlayerHealth > 0)
-                {
-                    PlayerHealth = Mathf.Max(0, PlayerHealth - step.Bolt.Damage);
-                    PlayerHitCount++;
-                    LastPlayerHitPoint = step.Bolt.Position.ToUnity();
-                }
+                    DamagePlayer(step.Bolt.Damage, step.Bolt.Position.ToUnity());
             }
         }
 
@@ -409,9 +464,11 @@ namespace PowerFantasy.Runtime
             private readonly Vector3 flankDirection;
             private SentinelState movement;
             public int Health { get; private set; }
-            public int MaxHealth => EnemyMaxHealth;
+            public int MaxHealth => AttackKind == SentinelAttackKind.Warden ? WardenFightState.SealCount : EnemyMaxHealth;
             public Vector3 Displacement { get; private set; }
-            public Vector3 Center => Model.position + Vector3.up * 0.25f;
+            public Vector3 Center => AttackKind == SentinelAttackKind.Warden
+                ? Model.position
+                : Model.position + Vector3.up * 0.25f;
 
             public Enemy(Transform model, Vector3 flank, SentinelAttackKind kind)
             {
@@ -426,7 +483,7 @@ namespace PowerFantasy.Runtime
             {
                 Model.SetPositionAndRotation(spawn, spawnRotation);
                 Model.gameObject.SetActive(true);
-                Health = EnemyMaxHealth;
+                Health = MaxHealth;
                 movement = default;
                 Displacement = Vector3.zero;
             }
@@ -443,7 +500,7 @@ namespace PowerFantasy.Runtime
             public void TakeHit()
             {
                 Health = SentinelState.ApplyHits(Health, 1);
-                if (Health == 0)
+                if (Health == 0 && AttackKind != SentinelAttackKind.Warden)
                     Model.gameObject.SetActive(false);
             }
 

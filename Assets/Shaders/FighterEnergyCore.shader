@@ -5,6 +5,8 @@ Shader "PowerFantasy/Fighter Energy Core"
         [HDR] _CoreTint ("Core plasma tint", Color) = (0.08, 0.76, 1, 1)
         _Eclipse ("Dark eclipse center", Range(0,1)) = 0
         _HitFlash ("Hit flash", Range(0,1)) = 0
+        _RearOpen ("Warden rear exposed", Range(0,1)) = 0
+        _ExposureDirection ("Warden forward (world)", Vector) = (0,0,1,0)
     }
 
     SubShader
@@ -21,6 +23,8 @@ Shader "PowerFantasy/Fighter Energy Core"
                 float4 _CoreTint;
                 float _Eclipse;
                 float _HitFlash;
+                float _RearOpen;
+                float4 _ExposureDirection;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
@@ -60,6 +64,9 @@ Shader "PowerFantasy/Fighter Energy Core"
                 plasma += (heart * 0.42 + strands * 0.19 + rim * 0.42) * lerp(tint, 1, 0.24);
                 float eclipseRim = pow(1 - facing, 3.4);
                 float3 eclipse = float3(0.013, 0.010, 0.025) + tint * (3.8 * eclipseRim + strands * 0.037);
+                float rear = smoothstep(0.0, 0.67, -dot(normalize(input.normalWS), _ExposureDirection.xyz));
+                float veins = 0.52 + strands * 2.4 + smallerVeins * 0.65;
+                eclipse += _RearOpen * rear * veins * float3(2.6, 1.62, 0.61);
                 float3 energy = lerp(plasma, eclipse, _Eclipse);
                 return half4(lerp(energy, float3(3.0, 2.45, 1.75), _HitFlash), 1);
             }

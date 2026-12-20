@@ -33,6 +33,9 @@ namespace PowerFantasy.Runtime
         private EnemyEffects[] enemies;
         private GameObject chargeOrb;
         private ParticleSystem playerImpact;
+        private ParticleSystem wardenShieldImpact;
+        private Material wardenShieldMaterial;
+        private int lastWardenBlockCount;
         private Material enemyEnergyMaterial;
         private Material burstEnergyMaterial;
         private Material heavyEnergyMaterial;
@@ -94,6 +97,11 @@ namespace PowerFantasy.Runtime
             }
             impact = CreateImpact("Enemy impact burst", impactMaterial);
             playerImpact = CreateImpact("Player impact burst", playerImpactMaterial);
+            if (runner.IsWardenDuel)
+            {
+                wardenShieldMaterial = new Material(unlit) { color = new Color(2.4f, 1.55f, 0.84f) };
+                wardenShieldImpact = CreateImpact("Warden shield sparks", wardenShieldMaterial);
+            }
             interruptMaterial = new Material(unlit) { color = new Color(2.1f, 4f, 5f) };
             interruptBurst = CreateInterruptBurst();
             reticle = CreateCrosshair();
@@ -114,6 +122,7 @@ namespace PowerFantasy.Runtime
             }
             RenderBolts();
             RenderImpact();
+            RenderWardenShieldImpact();
             RenderInterrupt();
         }
 
@@ -238,7 +247,8 @@ namespace PowerFantasy.Runtime
             }
             else if (runner.HitCount > lastHitCount)
             {
-                EmitImpact(impact, runner.LastHitPoint, 24);
+                bool finalSeal = runner.IsWardenDuel && runner.EnemyHealth == 0;
+                EmitImpact(impact, finalSeal ? runner.WardenCore : runner.LastHitPoint, finalSeal ? 110 : 24);
                 var enemy = enemies[runner.LastHitEnemyIndex];
                 enemy.Core.SetPropertyBlock(enemy.FlashAppearance);
                 enemy.FlashRemaining = 0.18f;
@@ -260,6 +270,16 @@ namespace PowerFantasy.Runtime
                 if (enemy.FlashRemaining <= 0f)
                     enemy.Core.SetPropertyBlock(enemy.Appearance);
             }
+        }
+
+        private void RenderWardenShieldImpact()
+        {
+            if (wardenShieldImpact == null) return;
+            if (runner.WardenBlockCount < lastWardenBlockCount)
+                wardenShieldImpact.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            else if (runner.WardenBlockCount > lastWardenBlockCount)
+                EmitImpact(wardenShieldImpact, runner.LastWardenBlockPoint, 14);
+            lastWardenBlockCount = runner.WardenBlockCount;
         }
 
         private void RenderInterrupt()
@@ -289,6 +309,7 @@ namespace PowerFantasy.Runtime
             Destroy(burstEnergyMaterial);
             Destroy(heavyEnergyMaterial);
             Destroy(playerImpactMaterial);
+            Destroy(wardenShieldMaterial);
             if (interruptBurst != null)
                 Destroy(interruptBurst.gameObject);
             Destroy(interruptMaterial);

@@ -1,3 +1,4 @@
+using PowerFantasy.Simulation;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -46,7 +47,7 @@ namespace PowerFantasy.Runtime
                 enemySegments[index] = new Image[runner.GetEnemyMaxHealth(index)];
                 enemyPanels[index] = CreateHealthPanel(
                     runner.IsWardenDuel ? "Страж Бури" : $"Противник {index + 1}",
-                    runner.IsWardenDuel ? 185f : 128f, enemySegments[index], font, out enemyLabels[index]);
+                    runner.IsWardenDuel ? 230f : 128f, enemySegments[index], font, out enemyLabels[index]);
                 var rect = enemyPanels[index].rectTransform;
                 rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
                 rect.pivot = new Vector2(0.5f, 0f);
@@ -84,7 +85,9 @@ namespace PowerFantasy.Runtime
                 bool locked = index == runner.LockedTargetIndex;
                 panel.color = locked ? lockedPanelColor : panelColor;
                 string marker = locked ? "◆ " : "";
-                string name = runner.IsWardenDuel ? "Страж Бури" : $"#{index + 1}";
+                string name = runner.IsWardenDuel
+                    ? (runner.WardenFight.Beat == WardenBeat.Exposed ? "Тыл открыт" : "Под щитом")
+                    : $"#{index + 1}";
                 SetLabel(enemyLabels[index], $"{marker}{name}  {health}/{enemySegments[index].Length}");
                 RenderHealth(enemySegments[index], health, enemyColor);
             }

@@ -43,7 +43,7 @@ namespace PowerFantasy.Runtime
                 Transform warden = visuals.CreateWarden(transform, spawn + new Vector3(12f, 8.5f, 37f),
                     fighterCoreShader).transform;
                 simulation.Initialize(input, settings, start, fighter, flightCamera, true,
-                    (warden, SentinelAttackKind.Heavy));
+                    (warden, SentinelAttackKind.Warden));
             }
             else
             {
@@ -66,6 +66,8 @@ namespace PowerFantasy.Runtime
             view.Initialize(simulation, flightCamera.transform);
             gameObject.AddComponent<FighterMotionView>().Initialize(simulation);
             gameObject.AddComponent<EnergyAttackView>().Initialize(simulation);
+            if (wardenDuel)
+                gameObject.AddComponent<WardenFightView>().Initialize(simulation);
             gameObject.AddComponent<DuelHudView>().Initialize(simulation, flightCamera);
             gameObject.AddComponent<TargetLockView>().Initialize(simulation, flightCamera);
             gameObject.AddComponent<ArenaBoundaryView>().Initialize(simulation, settings, boundaryShader, flightCamera);

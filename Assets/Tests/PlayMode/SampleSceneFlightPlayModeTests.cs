@@ -862,17 +862,29 @@ namespace PowerFantasy.PlayMode.Tests
             var duel = FindRunner();
             Assert.That(duel.EnemyCount, Is.EqualTo(1));
             Assert.That(duel.enabled, Is.True);
-            Assert.That(duel.GetEnemyAttackKind(0), Is.EqualTo(SentinelAttackKind.Heavy));
+            Assert.That(duel.GetEnemyAttackKind(0), Is.EqualTo(SentinelAttackKind.Warden));
             var warden = duel.GetEnemyModel(0);
             Assert.That(warden.name, Is.EqualTo("Storm Warden"));
             Assert.That(warden.Find("Shattered crown").childCount, Is.EqualTo(5));
             Assert.That(warden.Find("Core").GetComponent<Renderer>().sharedMaterial.GetFloat("_Eclipse"),
                 Is.EqualTo(1f));
 
+            for (int tick = 0; tick < 50 && duel.WardenFight.Beat == WardenBeat.Track; tick++)
+                yield return new WaitForFixedUpdate();
+            yield return null;
+            Assert.That(duel.WardenFight.Beat, Is.EqualTo(WardenBeat.Warning));
+            Assert.That(GameObject.Find("Warden sweep telegraph"), Is.Not.Null);
+            Assert.That(duel.EnemyBolts, Is.Empty, "Warden must not fire the old Heavy attack.");
+
             SetKeys(Key.Escape);
             yield return null;
             SetKeys();
             yield return null;
+            var pausedBeat = duel.WardenFight.Beat;
+            float pausedProgress = duel.WardenFight.Progress(duel.RoundDifficulty);
+            for (int tick = 0; tick < 5; tick++) yield return new WaitForFixedUpdate();
+            Assert.That(duel.WardenFight.Beat, Is.EqualTo(pausedBeat));
+            Assert.That(duel.WardenFight.Progress(duel.RoundDifficulty), Is.EqualTo(pausedProgress));
             Click("SentinelArena");
             for (int frame = 0; frame < 60 && duel != null; frame++)
                 yield return null;
