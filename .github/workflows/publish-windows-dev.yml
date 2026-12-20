@@ -1,0 +1,110 @@
+name: Publish Windows dev to itch.io
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  publish:
+    if: >-
+      ${{ github.repository == 'shhhwepsss/game' &&
+          github.event.repository.private == true &&
+          !github.event.deleted && !github.event.forced &&
+          vars.ITCH_DEV_AUTO_PUBLISH == 'true' }}
+    runs-on: [self-hosted, Windows, X64, storm-ring-unity]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Confirm this dev push was a PR merge
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $repo = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $match = $null
+          for ($i = 0; $i -lt 3; $i++) {
+            $prs = Invoke-RestMethod -Headers $headers -Uri "$repo/commits/$env:GITHUB_SHA/pulls?per_page=100"
+            foreach ($candidate in $prs) {
+              if ($candidate.state -ne 'closed' -or $candidate.base.ref -cne 'dev') { continue }
+              $pr = Invoke-RestMethod -Headers $headers -Uri "$repo/pulls/$($candidate.number)"
+              if ($pr.merged -and $pr.base.ref -ceq 'dev' -and
+                  $pr.base.repo.full_name -ieq $env:GITHUB_REPOSITORY -and
+                  $pr.merge_commit_sha -ceq $env:GITHUB_SHA) {
+                $match = $pr
+                break
+              }
+            }
+            if ($match) { break }
+            if ($i -lt 2) { Start-Sleep -Seconds 5 }
+          }
+          if (-not $match) {
+            'publish=false' >> $env:GITHUB_OUTPUT
+            Write-Host 'No merged PR matches this dev push; skipping.'
+            exit 0
+          }
+          'publish=true' >> $env:GITHUB_OUTPUT
+          "version=0.1.0-dev.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+
+      - name: Check out the merged commit
+        if: steps.merge.outputs.publish == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          lfs: true
+          persist-credentials: false
+
+      - name: Build the Windows player
+        if: steps.merge.outputs.publish == 'true'
+        env:
+          BUILD_VERSION: ${{ steps.merge.outputs.version }}
+        run: |
+          git switch -C dev $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the merged commit as dev.' }
+          Get-Command butler -CommandType Application -ErrorAction Stop | Out-Null
+          ./scripts/release-windows.ps1 -Action Build -Version $env:BUILD_VERSION
+
+      - name: Check that the build is still current
+        id: latest
+        if: steps.merge.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $branch = Invoke-RestMethod -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/branches/dev"
+          if ($branch.commit.sha -cne $env:GITHUB_SHA) {
+            'publish=false' >> $env:GITHUB_OUTPUT
+            Write-Host 'Dev has advanced. This build will not replace a newer release.'
+            exit 0
+          }
+          'publish=true' >> $env:GITHUB_OUTPUT
+
+      - name: Upload to windows-dev
+        if: steps.latest.outputs.publish == 'true'
+        env:
+          BUILD_VERSION: ${{ steps.merge.outputs.version }}
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:BUTLER_API_KEY)) {
+            throw 'Add the BUTLER_API_KEY repository Actions secret.'
+          }
+          ./scripts/release-windows.ps1 -Action PublishDev -Version $env:BUILD_VERSION -ItchProject shhhwepsss/storm-ring -Approved
+
+      - name: Retain the exact ZIP and receipt for stable promotion
+        if: steps.latest.outputs.publish == 'true'
+        env:
+          BUILD_VERSION: ${{ steps.merge.outputs.version }}
+        run: |
+          $release = Join-Path $PWD "Builds/windows/$env:BUILD_VERSION"
+          $archive = Join-Path $env:LOCALAPPDATA "StormRing/DevReleases/$env:BUILD_VERSION"
+          New-Item -ItemType Directory -Path $archive -Force | Out-Null
+          foreach ($file in @("StormRing-$env:BUILD_VERSION-windows.zip",'build.json','dev-upload.json')) {
+            Copy-Item -LiteralPath (Join-Path $release $file) -Destination $archive
+          }
+          "Published $env:BUILD_VERSION to windows-dev; kept the ZIP and dev receipt on the runner." >> $env:GITHUB_STEP_SUMMARY
