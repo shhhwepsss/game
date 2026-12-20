@@ -13,13 +13,19 @@ namespace PowerFantasy.Runtime
             public Transform Model;
             public GameObject ChargeOrb;
             public LineRenderer ChargeRing;
-            public Renderer Body;
+            public Renderer Core;
+            public Renderer[][] ChargeWindows;
+            public int LitWindow = -1;
             public MaterialPropertyBlock Appearance;
             public MaterialPropertyBlock FlashAppearance;
             public float FlashRemaining;
         }
 
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int HitFlash = Shader.PropertyToID("_HitFlash");
+        private static readonly Color InactiveWindow = new(0.26f, 0.075f, 0.016f);
+        private static readonly Color ActiveWindow = new(3.2f, 0.83f, 0.061f);
+        private MaterialPropertyBlock burstWindowAppearance;
         private readonly Dictionary<int, TrailRenderer> bolts = new Dictionary<int, TrailRenderer>();
         private readonly HashSet<int> visibleBolts = new HashSet<int>();
         private readonly List<int> expiredBolts = new List<int>();
@@ -45,6 +51,7 @@ namespace PowerFantasy.Runtime
         internal void Initialize(FighterSimulationRunner simulation)
         {
             runner = simulation;
+            burstWindowAppearance = new MaterialPropertyBlock();
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
             energyMaterial = new Material(unlit) { color = new Color(0.35f, 1.5f, 2.25f) };
             impactMaterial = new Material(unlit) { color = new Color(2f, 0.83f, 0.22f) };
@@ -60,18 +67,27 @@ namespace PowerFantasy.Runtime
                 var model = runner.GetEnemyModel(index);
                 Material chargeMaterial = EnemyMaterial(runner.GetEnemyAttackKind(index));
                 var orb = CreateSphere("Enemy charge glow", 0.3f, chargeMaterial);
-                var body = model.Find("Body").GetComponent<Renderer>();
+                var core = model.Find("Core").GetComponent<Renderer>();
+                var windows = model.Find("Burst charge windows");
+                Renderer[][] cues = null;
+                if (windows != null)
+                {
+                    cues = new Renderer[windows.childCount][];
+                    for (int cue = 0; cue < cues.Length; cue++)
+                        cues[cue] = windows.GetChild(cue).GetComponentsInChildren<Renderer>();
+                }
                 var appearance = new MaterialPropertyBlock();
                 var flashAppearance = new MaterialPropertyBlock();
-                body.GetPropertyBlock(appearance);
-                body.GetPropertyBlock(flashAppearance);
-                flashAppearance.SetColor(BaseColor, Color.white);
+                core.GetPropertyBlock(appearance);
+                core.GetPropertyBlock(flashAppearance);
+                flashAppearance.SetFloat(HitFlash, 1f);
                 enemies[index] = new EnemyEffects
                 {
                     Model = model,
                     ChargeOrb = orb,
                     ChargeRing = CreateChargeRing(orb, chargeMaterial),
-                    Body = body,
+                    Core = core,
+                    ChargeWindows = cues,
                     Appearance = appearance,
                     FlashAppearance = flashAppearance
                 };
@@ -91,7 +107,11 @@ namespace PowerFantasy.Runtime
             reticle.SetActive(runner.enabled && !runner.IsTargetLocked);
             RenderCharge();
             for (int index = 0; index < enemies.Length; index++)
-                RenderEnemyCharge(enemies[index], runner.GetEnemyChargeProgress(index));
+            {
+                float progress = runner.GetEnemyChargeProgress(index);
+                RenderEnemyCharge(enemies[index], progress);
+                RenderBurstCue(enemies[index], progress, runner.GetEnemyBurstShotsRemaining(index));
+            }
             RenderBolts();
             RenderImpact();
             RenderInterrupt();
@@ -119,7 +139,7 @@ namespace PowerFantasy.Runtime
             if (!charging)
                 return;
 
-            Vector3 position = enemy.Model.position + Vector3.up * 1.3f;
+            Vector3 position = enemy.Model.position + Vector3.up * (runner.IsWardenDuel ? 1.9f : 1.3f);
             Vector3 direction = runner.FighterModel.position - position;
             Quaternion rotation = direction.sqrMagnitude > 0.0001f
                 ? Quaternion.LookRotation(direction)
@@ -128,6 +148,30 @@ namespace PowerFantasy.Runtime
             enemy.ChargeOrb.transform.SetPositionAndRotation(position, rotation);
             enemy.ChargeOrb.transform.localScale = Vector3.one * orbScale;
             enemy.ChargeRing.transform.localScale = Vector3.one * (Mathf.Lerp(0.95f, 1.7f, progress) / orbScale);
+        }
+
+        private void RenderBurstCue(EnemyEffects enemy, float progress, int remaining)
+        {
+            if (enemy.ChargeWindows == null)
+                return;
+
+            int lit = -1;
+            if (runner.enabled && enemy.Model.gameObject.activeSelf)
+            {
+                if (progress > 0f)
+                    lit = 0;
+                else if (remaining > 0)
+                    lit = enemy.ChargeWindows.Length - remaining;
+            }
+            if (lit == enemy.LitWindow)
+                return;
+            enemy.LitWindow = lit;
+            for (int i = 0; i < enemy.ChargeWindows.Length; i++)
+            {
+                burstWindowAppearance.SetColor(BaseColor, i == lit ? ActiveWindow : InactiveWindow);
+                foreach (Renderer window in enemy.ChargeWindows[i])
+                    window.SetPropertyBlock(burstWindowAppearance);
+            }
         }
 
         private void RenderBolts()
@@ -188,7 +232,7 @@ namespace PowerFantasy.Runtime
                 impact.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 foreach (var enemy in enemies)
                 {
-                    enemy.Body.SetPropertyBlock(enemy.Appearance);
+                    enemy.Core.SetPropertyBlock(enemy.Appearance);
                     enemy.FlashRemaining = 0f;
                 }
             }
@@ -196,7 +240,7 @@ namespace PowerFantasy.Runtime
             {
                 EmitImpact(impact, runner.LastHitPoint, 24);
                 var enemy = enemies[runner.LastHitEnemyIndex];
-                enemy.Body.SetPropertyBlock(enemy.FlashAppearance);
+                enemy.Core.SetPropertyBlock(enemy.FlashAppearance);
                 enemy.FlashRemaining = 0.18f;
             }
             lastHitCount = runner.HitCount;
@@ -214,7 +258,7 @@ namespace PowerFantasy.Runtime
 
                 enemy.FlashRemaining -= Time.deltaTime;
                 if (enemy.FlashRemaining <= 0f)
-                    enemy.Body.SetPropertyBlock(enemy.Appearance);
+                    enemy.Core.SetPropertyBlock(enemy.Appearance);
             }
         }
 
@@ -234,8 +278,8 @@ namespace PowerFantasy.Runtime
             {
                 foreach (var enemy in enemies)
                 {
-                    if (enemy != null && enemy.Body != null)
-                        enemy.Body.SetPropertyBlock(enemy.Appearance);
+                    if (enemy != null && enemy.Core != null)
+                        enemy.Core.SetPropertyBlock(enemy.Appearance);
                 }
             }
             Destroy(reticle);

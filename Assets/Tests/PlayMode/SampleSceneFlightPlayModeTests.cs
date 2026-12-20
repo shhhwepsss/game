@@ -835,6 +835,53 @@ namespace PowerFantasy.PlayMode.Tests
 
         [UnityTest]
         [Category("Arena")]
+        [Category("Menu")]
+        [Category("Combat")]
+        public IEnumerator StormRoster_UsesThreeSentinelSilhouettesAndAnOptionalWardenDuel()
+        {
+            var arena = FindRunner();
+            Assert.That(arena.EnemyCount, Is.EqualTo(4));
+            for (int index = 0; index < 2; index++)
+            {
+                var amber = arena.GetEnemyModel(index);
+                Assert.That(amber.Find("Left crown"), Is.Not.Null);
+                Assert.That(amber.Find("Right crown"), Is.Not.Null);
+                Assert.That(amber.Find("Floating keystone"), Is.Not.Null);
+            }
+
+            var burst = arena.GetEnemyModel(2);
+            Assert.That(burst.Find("Burst vanes").childCount, Is.EqualTo(3));
+            Assert.That(burst.Find("Burst charge windows").childCount, Is.EqualTo(3));
+            var heavy = arena.GetEnemyModel(3);
+            Assert.That(heavy.Find("Heavy armor").childCount, Is.EqualTo(3));
+
+            Click("WardenDuel");
+            for (int frame = 0; frame < 60 && arena != null; frame++)
+                yield return null;
+            Assert.That(arena == null, Is.True, "The arena should unload when switching to the duel.");
+            var duel = FindRunner();
+            Assert.That(duel.EnemyCount, Is.EqualTo(1));
+            Assert.That(duel.enabled, Is.True);
+            Assert.That(duel.GetEnemyAttackKind(0), Is.EqualTo(SentinelAttackKind.Heavy));
+            var warden = duel.GetEnemyModel(0);
+            Assert.That(warden.name, Is.EqualTo("Storm Warden"));
+            Assert.That(warden.Find("Shattered crown").childCount, Is.EqualTo(5));
+            Assert.That(warden.Find("Core").GetComponent<Renderer>().sharedMaterial.GetFloat("_Eclipse"),
+                Is.EqualTo(1f));
+
+            SetKeys(Key.Escape);
+            yield return null;
+            SetKeys();
+            yield return null;
+            Click("SentinelArena");
+            for (int frame = 0; frame < 60 && duel != null; frame++)
+                yield return null;
+            Assert.That(duel == null, Is.True, "The duel should unload when returning to the arena.");
+            Assert.That(FindRunner().EnemyCount, Is.EqualTo(4));
+        }
+
+        [UnityTest]
+        [Category("Arena")]
         [Category("Camera")]
         public IEnumerator StormPortrait_ShowsSweptWingsAndOpenSentinel()
         {

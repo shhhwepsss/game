@@ -1,3 +1,4 @@
+using System;
 using PowerFantasy.Simulation;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -23,7 +24,8 @@ namespace PowerFantasy.Runtime
         private bool resultOpen;
         private CombatDifficulty difficulty;
 
-        internal void Initialize(PlayerInputReader reader, FighterSimulationRunner runner, InputActionAsset actions)
+        internal void Initialize(PlayerInputReader reader, FighterSimulationRunner runner, InputActionAsset actions,
+            bool launchImmediately, Action switchEncounter)
         {
             input = reader;
             simulation = runner;
@@ -38,13 +40,16 @@ namespace PowerFantasy.Runtime
             var menuRoot = new GameObject("Flight Menu", typeof(RectTransform));
             SceneManager.MoveGameObjectToScene(menuRoot, gameObject.scene);
             view = menuRoot.AddComponent<FlightMenuView>();
-            view.Initialize(Play, OpenSettings, SelectCameraMode, SelectDifficulty, OpenMainMenu, Rematch);
+            view.Initialize(Play, OpenSettings, SelectCameraMode, SelectDifficulty, OpenMainMenu, Rematch,
+                runner.IsWardenDuel, switchEncounter);
             OpenMainMenu();
 
             menuShortcut = new InputAction("Open Flight Menu", InputActionType.Button, "<Keyboard>/escape");
             menuShortcut.AddBinding("<Gamepad>/start");
             menuShortcut.performed += HandleMenuShortcut;
             menuShortcut.Enable();
+            if (launchImmediately)
+                Play();
         }
 
         private void Play()

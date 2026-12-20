@@ -45,7 +45,8 @@ namespace PowerFantasy.Runtime
             {
                 enemySegments[index] = new Image[runner.GetEnemyMaxHealth(index)];
                 enemyPanels[index] = CreateHealthPanel(
-                    $"Противник {index + 1}", 128f, enemySegments[index], font, out enemyLabels[index]);
+                    runner.IsWardenDuel ? "Страж Бури" : $"Противник {index + 1}",
+                    runner.IsWardenDuel ? 185f : 128f, enemySegments[index], font, out enemyLabels[index]);
                 var rect = enemyPanels[index].rectTransform;
                 rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
                 rect.pivot = new Vector2(0.5f, 0f);
@@ -83,7 +84,8 @@ namespace PowerFantasy.Runtime
                 bool locked = index == runner.LockedTargetIndex;
                 panel.color = locked ? lockedPanelColor : panelColor;
                 string marker = locked ? "◆ " : "";
-                SetLabel(enemyLabels[index], $"{marker}#{index + 1}  {health}/{enemySegments[index].Length}");
+                string name = runner.IsWardenDuel ? "Страж Бури" : $"#{index + 1}";
+                SetLabel(enemyLabels[index], $"{marker}{name}  {health}/{enemySegments[index].Length}");
                 RenderHealth(enemySegments[index], health, enemyColor);
             }
         }
@@ -99,7 +101,7 @@ namespace PowerFantasy.Runtime
                 viewport.x < 0f || viewport.x > 1f || viewport.y < 0f || viewport.y > 1f)
                 return false;
 
-            var anchor = viewCamera.WorldToViewportPoint(core + Vector3.up * 2.8f);
+            var anchor = viewCamera.WorldToViewportPoint(core + Vector3.up * (runner.IsWardenDuel ? 4.35f : 2.8f));
             Vector2 position = Vector2.Scale(new Vector2(anchor.x - 0.5f, anchor.y - 0.5f), hudRect.rect.size);
 
             var bounds = hudRect.rect;

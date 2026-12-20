@@ -3,6 +3,7 @@ Shader "PowerFantasy/Storm Basalt"
     Properties
     {
         _Armor ("Armor", Float) = 0
+        _MetalTrim ("Polished bevel metal", Float) = 0
         _Stone ("Basalt surface", 2D) = "gray" {}
         _Tint ("Basalt tint", Color) = (0.85, 0.92, 1.0, 1)
         _Scale ("Tiles per meter", Range(0.025, 2)) = 0.16
@@ -25,6 +26,7 @@ Shader "PowerFantasy/Storm Basalt"
                 half4 _Tint;
                 float _Scale;
                 float _Armor;
+                float _MetalTrim;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
@@ -67,7 +69,12 @@ Shader "PowerFantasy/Storm Basalt"
                 float glint = pow(saturate(dot(normal, normalize(view + float3(-0.65, 0.7, 0.28)))), 18);
                 float3 warm = float3(1, 0.66, 0.36);
                 float3 lit = albedo * light + warm * glint * (0.28 + _Armor * 0.95);
-                lit += _Armor * (albedo * (0.17 + 1.2 * stoneBounce) + float3(0.02, 0.21, 0.27)
+                float streak = 0.84 + 0.16 * sin(uv.y * 190);
+                float metalEdge = pow(1 - saturate(dot(normal, view)), 3.2);
+                float3 alloy = (_Tint.rgb * streak) * (0.25 + 0.68 * sunlight + 0.9 * stoneBounce)
+                    + half3(1.0, 0.64, 0.29) * (1.3 * glint + 0.23 * metalEdge);
+                lit = lerp(lit, alloy, _MetalTrim);
+                lit += _Armor * (1 - _MetalTrim) * (albedo * (0.17 + 1.2 * stoneBounce) + float3(0.02, 0.21, 0.27)
                     * pow(1 - saturate(dot(normal, view)), 3));
                 float distanceToEye = distance(input.positionWS, _WorldSpaceCameraPos);
                 float haze = 1 - exp(-0.0026 * max(0, distanceToEye - 18));

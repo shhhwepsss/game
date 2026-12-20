@@ -38,6 +38,7 @@ namespace PowerFantasy.Runtime
         public int PlayerHealth { get; private set; }
         public int EnemyHealth { get; private set; }
         public int EnemyCount => enemies.Length;
+        internal bool IsWardenDuel { get; private set; }
         public CombatDifficulty RoundDifficulty { get; private set; } = CombatDifficulty.Normal;
         public bool RoundFinished => PlayerHealth == 0 || EnemyHealth == 0;
         public float ChargeProgress => attackCycle.ChargeRemaining > 0f
@@ -60,14 +61,18 @@ namespace PowerFantasy.Runtime
             ? sentinelTeam.ChargeProgress
             : 0f;
 
+        internal int GetEnemyBurstShotsRemaining(int index) =>
+            index == sentinelTeam.ShooterIndex && enemies[index].Health > 0 ? burstShotsRemaining : 0;
+
         internal void Initialize(
             PlayerInputReader reader, FlightPrototypeSettings prototypeSettings,
-            FighterState initialState, Transform fighterModel, Camera camera,
+            FighterState initialState, Transform fighterModel, Camera camera, bool wardenDuel,
             params (Transform model, SentinelAttackKind attack)[] roster)
         {
             input = reader;
             settings = prototypeSettings;
             flightCamera = camera;
+            IsWardenDuel = wardenDuel;
             spawnState = initialState;
             FighterModel = fighterModel;
             enemies = new Enemy[roster.Length];

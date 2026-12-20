@@ -26,7 +26,8 @@ namespace PowerFantasy.Runtime
 
         internal void Initialize(
             Action play, Action openSettings, Action<bool> selectFollow,
-            Action<CombatDifficulty> selectDifficulty, Action back, Action rematch)
+            Action<CombatDifficulty> selectDifficulty, Action back, Action rematch,
+            bool wardenDuel, Action switchEncounter)
         {
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var canvas = gameObject.AddComponent<Canvas>();
@@ -39,9 +40,12 @@ namespace PowerFantasy.Runtime
             gameObject.AddComponent<GraphicRaycaster>();
             var overlay = Panel(transform, "Overlay", background);
             Stretch(overlay.rectTransform);
-            mainPage = CreatePage(overlay.transform, "MainPage", "ПОЛЁТ", 244f);
+            string encounterButton = wardenDuel ? "SentinelArena" : "WardenDuel";
+            string encounterCaption = wardenDuel ? "Арена дозорных" : "Бой со Стражем";
+            mainPage = CreatePage(overlay.transform, "MainPage", wardenDuel ? "СТРАЖ БУРИ" : "ПОЛЁТ", 308f);
             playButton = MakeButton(mainPage.transform, "Play", "Играть", true, play);
             MakeButton(mainPage.transform, "Settings", "Настройки", false, openSettings);
+            MakeButton(mainPage.transform, encounterButton, encounterCaption, false, switchEncounter);
             settingsPage = CreatePage(overlay.transform, "SettingsPage", "РЕЖИМ КАМЕРЫ", 558f);
             followButton = MakeButton(settingsPage.transform, "FollowTarget", "Следить за целью", false, () => selectFollow(true));
             freeButton = MakeButton(settingsPage.transform, "FreeCamera", "Свободная камера", false, () => selectFollow(false));
@@ -50,9 +54,10 @@ namespace PowerFantasy.Runtime
             normalButton = MakeButton(settingsPage.transform, "DifficultyNormal", "Нормально", false, () => selectDifficulty(CombatDifficulty.Normal));
             hardButton = MakeButton(settingsPage.transform, "DifficultyHard", "Сложно", false, () => selectDifficulty(CombatDifficulty.Hard));
             MakeButton(settingsPage.transform, "Back", "Назад", false, back);
-            resultPage = CreatePage(overlay.transform, "ResultPage", "", 172f);
+            resultPage = CreatePage(overlay.transform, "ResultPage", "", 244f);
             resultHeading = resultPage.GetComponentInChildren<Text>();
             rematchButton = MakeButton(resultPage.transform, "Rematch", "Реванш", true, rematch);
+            MakeButton(resultPage.transform, encounterButton, encounterCaption, false, switchEncounter);
         }
 
         internal void ShowMain()
