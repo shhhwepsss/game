@@ -13,6 +13,7 @@ namespace PowerFantasy.Runtime
         private RectTransform overlay;
         private RectTransform marker;
         private RectTransform brackets;
+        private RectTransform caption;
         private Text label;
         private int displayedIndex = -1;
 
@@ -44,13 +45,13 @@ namespace PowerFantasy.Runtime
                 }
             }
 
-            var caption = CreateRect("Target label", marker, new Vector2(0f, -40f), new Vector2(104f, 23f));
+            caption = CreateRect("Target label", marker, new Vector2(0f, -31f), new Vector2(104f, 20f));
             var background = caption.gameObject.AddComponent<Image>();
             background.color = new Color(0.025f, 0.045f, 0.075f, 0.92f);
             background.raycastTarget = false;
             label = CreateRect("Text", caption, Vector2.zero, caption.sizeDelta).gameObject.AddComponent<Text>();
             label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            label.fontSize = 15;
+            label.fontSize = 13;
             label.fontStyle = FontStyle.Bold;
             label.color = MarkerColor;
             label.alignment = TextAnchor.MiddleCenter;
@@ -73,14 +74,19 @@ namespace PowerFantasy.Runtime
             if (displayedIndex != index)
             {
                 displayedIndex = index;
-                label.text = $"ЦЕЛЬ {index + 1}";
+                label.text = target.name;
             }
 
             Vector3 projected = viewCamera.WorldToViewportPoint(target.position);
             Vector2 position = Vector2.Scale(new Vector2(projected.x - 0.5f, projected.y - 0.5f),
                 overlay.rect.size);
+            bool offscreen = projected.z < viewCamera.nearClipPlane || projected.x < 0f || projected.x > 1f
+                || projected.y < 0f || projected.y > 1f;
+            if (projected.z < 0f)
+                position = -position;
+            caption.gameObject.SetActive(offscreen);
             Vector2 bounds = Vector2.Max(overlay.rect.size * 0.5f - new Vector2(62f, 57f), Vector2.one);
-            marker.anchoredPosition = Vector2.Max(-bounds, Vector2.Min(bounds, position));
+            marker.anchoredPosition = offscreen ? Vector2.Max(-bounds, Vector2.Min(bounds, position)) : position;
         }
 
         private void OnDisable()

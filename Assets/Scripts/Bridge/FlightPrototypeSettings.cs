@@ -14,7 +14,8 @@ namespace PowerFantasy.Runtime
         [SerializeField, Min(0f)] private float boostMaximumSpeed = 50f;
         [SerializeField, Min(0f)] private float brakeDeceleration = 90f;
         [SerializeField, Min(0f)] private float dashSpeed = 95f;
-        [SerializeField, Min(0f)] private float dashCooldown = 0.45f;
+        [SerializeField, Min(0f)] private float dashCooldown = 3f;
+        [SerializeField, Min(0.01f)] private float dashRechargeSeconds = 10f;
         [SerializeField] private Vector3 arenaCenter = new Vector3(0f, 35f, 0f);
         [SerializeField, Min(1f)] private float arenaRadius = 300f;
         [SerializeField, Range(0f, 1f)] private float softThreshold = 0.9f;
@@ -31,11 +32,13 @@ namespace PowerFantasy.Runtime
         public float BoltSpeed => boltSpeed;
         public float BoltLifetime => boltLifetime;
         public float TargetSwitchRadius => Mathf.Max(0f, targetSwitchRadius);
+        public float DashRechargeSeconds => dashRechargeSeconds;
 
         public FlightTuning ReadFlightTuning()
         {
             return new FlightTuning(
-                acceleration, maximumSpeed, deceleration, boostMaximumSpeed, brakeDeceleration, dashSpeed, dashCooldown);
+                acceleration, maximumSpeed, deceleration, boostMaximumSpeed, brakeDeceleration, dashSpeed, dashCooldown,
+                dashRechargeSeconds);
         }
 
         public ArenaTuning ReadArenaTuning()

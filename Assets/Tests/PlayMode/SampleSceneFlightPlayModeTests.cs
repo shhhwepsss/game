@@ -102,7 +102,7 @@ namespace PowerFantasy.PlayMode.Tests
             yield return new WaitForSeconds(0.9f);
             SetKeys();
             Assert.That(runner.CurrentState.Velocity.Length(), Is.GreaterThan(30f));
-            Assert.That(runner.CurrentState.DashCooldownRemaining, Is.Zero);
+            Assert.That(runner.CurrentState.DashCooldownRemaining, Is.GreaterThan(0f));
         }
 
         [UnityTest]
@@ -118,9 +118,9 @@ namespace PowerFantasy.PlayMode.Tests
             yield return null;
             yield return null;
             Assert.That(GameObject.Find("Вы").GetComponentInChildren<Text>().text, Does.Contain("5/5"));
-            Assert.That(GameObject.Find("Противник 1").GetComponentInChildren<Text>().text, Does.Contain("3/3"));
-            Assert.That(GameObject.Find("Противник 3"), Is.Not.Null);
-            Assert.That(GameObject.Find("Противник 4"), Is.Not.Null);
+            Assert.That(GameObject.Find("Sable status").GetComponentInChildren<Text>().text, Is.EqualTo("Sable  3/3"));
+            Assert.That(runner.GetEnemyModel(2).name, Is.EqualTo("Kestrel"));
+            Assert.That(runner.GetEnemyModel(3).name, Is.EqualTo("Bastion"));
             var mouse = InputSystem.AddDevice<Mouse>();
             try
             {
@@ -374,8 +374,8 @@ namespace PowerFantasy.PlayMode.Tests
                 Assert.That(runner.GetEnemyHealth(1), Is.EqualTo(3));
                 Assert.That(runner.GetEnemyChargeProgress(1), Is.GreaterThan(0f));
                 Assert.That(runner.GetEnemyChargeProgress(0), Is.Zero);
-                Assert.That(left.position.x, Is.LessThan(firstSpawn.x - 1f));
-                Assert.That(right.position, Is.EqualTo(secondSpawn));
+                Assert.That(Vector3.Distance(left.position, firstSpawn), Is.GreaterThan(0.1f));
+                Assert.That(Vector3.Distance(right.position, secondSpawn), Is.GreaterThan(0.1f));
                 SetKeys(Key.Tab);
                 SetKeys();
                 yield return new WaitForFixedUpdate();
@@ -398,7 +398,7 @@ namespace PowerFantasy.PlayMode.Tests
 
                 Assert.That(runner.GetEnemyChargeProgress(0), Is.GreaterThan(0f));
                 Assert.That(runner.GetEnemyChargeProgress(1), Is.Zero);
-                Assert.That(right.position.x, Is.GreaterThan(secondSpawn.x + 1f));
+                Assert.That(Vector3.Distance(right.position, secondSpawn), Is.GreaterThan(0.1f));
             }
             finally
             {
@@ -563,7 +563,8 @@ namespace PowerFantasy.PlayMode.Tests
                 Assert.That(Vector3.Angle(camera.transform.forward, towardTarget), Is.GreaterThan(1f));
 
                 yield return new WaitForSeconds(0.24f);
-                AssertCameraAimsAt(camera, runner.LockedTarget.position);
+                AssertInView(camera, runner.LockedTarget.position);
+                AssertInView(camera, runner.FighterModel.position);
             }
             finally
             {
@@ -591,7 +592,7 @@ namespace PowerFantasy.PlayMode.Tests
                 yield return null;
                 var marker = GameObject.Find("Target lock").transform.Find("Marker");
                 Assert.That(marker.gameObject.activeSelf, Is.True);
-                Assert.That(marker.GetComponentInChildren<Text>().text, Is.EqualTo($"ЦЕЛЬ {first + 1}"));
+                Assert.That(marker.GetComponentInChildren<Text>(true).text, Is.EqualTo(runner.GetEnemyModel(first).name));
                 SetKeys(Key.Tab);
                 SetKeys();
                 yield return new WaitForFixedUpdate();
@@ -599,7 +600,7 @@ namespace PowerFantasy.PlayMode.Tests
                 Assert.That(second, Is.EqualTo(1 - first));
                 Assert.That(runner.LockedTarget, Is.SameAs(runner.GetEnemyModel(second)));
                 yield return null;
-                Assert.That(marker.GetComponentInChildren<Text>().text, Is.EqualTo($"ЦЕЛЬ {second + 1}"));
+                Assert.That(marker.GetComponentInChildren<Text>(true).text, Is.EqualTo(runner.GetEnemyModel(second).name));
 
                 PressAttack(mouse);
                 yield return new WaitForSeconds(0.85f);
@@ -633,7 +634,7 @@ namespace PowerFantasy.PlayMode.Tests
             Click("Play");
             var runner = FindRunner();
             var spawn = runner.CurrentState.Position;
-            var target = GameObject.Find("Stationary Dummy").transform;
+            var target = GameObject.Find("Sable").transform;
             var targetSpawn = target.position;
             var mouse = InputSystem.AddDevice<Mouse>();
             try
@@ -643,7 +644,7 @@ namespace PowerFantasy.PlayMode.Tests
                 PressAttack(mouse);
                 yield return new WaitForSeconds(0.9f);
                 Assert.That(runner.GetEnemyHealth(0), Is.EqualTo(2));
-                Assert.That(target.position, Is.Not.EqualTo(targetSpawn));
+                Assert.That(runner.GetEnemyStunRemaining(0), Is.GreaterThan(0f));
 
                 for (int tick = 0; tick < 210 && runner.GetEnemyChargeProgress(1) == 0f; tick++)
                     yield return new WaitForFixedUpdate();
@@ -857,7 +858,7 @@ namespace PowerFantasy.PlayMode.Tests
                 var left = wings.Find("Lower left fragment").GetComponent<Renderer>().bounds;
                 var right = wings.Find("Lower right fragment").GetComponent<Renderer>().bounds;
                 Assert.That(left.size.x, Is.GreaterThan(right.size.x * 1.4f));
-                var target = GameObject.Find("Stationary Dummy").transform;
+                var target = GameObject.Find("Sable").transform;
                 var center = target.position;
                 AssertCoreColor(camera, pixels, center, true);
                 AssertCoreColor(camera, pixels, FindRunner().FighterModel.position, false);
@@ -889,7 +890,7 @@ namespace PowerFantasy.PlayMode.Tests
             Assert.That(Time.fixedDeltaTime, Is.EqualTo(1f / 60f).Within(0.000001f));
             var camera = Camera.main;
             AssertInView(camera, FindRunner().FighterModel.position);
-            AssertInView(camera, GameObject.Find("Stationary Dummy").transform.position);
+            AssertInView(camera, GameObject.Find("Sable").transform.position);
             yield return null;
         }
 
@@ -905,7 +906,7 @@ namespace PowerFantasy.PlayMode.Tests
             camera.aspect = 16f / 9f;
             var runner = FindRunner();
             var fighter = runner.FighterModel.position;
-            var dummy = GameObject.Find("Stationary Dummy").transform.position;
+            var dummy = GameObject.Find("Sable").transform.position;
 
             Vector3 fighterViewport = camera.WorldToViewportPoint(fighter);
             Vector3 dummyViewport = camera.WorldToViewportPoint(dummy);
@@ -1085,7 +1086,8 @@ namespace PowerFantasy.PlayMode.Tests
             Assert.That(initialCooldown, Is.GreaterThan(0f));
             for (int tick = 0; tick < 40; tick++)
                 yield return new WaitForFixedUpdate();
-            Assert.That(runner.CurrentState.DashCooldownRemaining, Is.Zero);
+            Assert.That(runner.CurrentState.DashCooldownRemaining, Is.GreaterThan(0f));
+            Assert.That(runner.CurrentState.DashCount, Is.EqualTo(1));
         }
 
         [UnityTest]
@@ -1098,7 +1100,7 @@ namespace PowerFantasy.PlayMode.Tests
             var runner = FindRunner();
             Assert.That(runner.FighterModel, Is.Not.Null);
             var initial = runner.CurrentState;
-            var dummy = GameObject.Find("Stationary Dummy").transform;
+            var dummy = GameObject.Find("Sable").transform;
             var camera = Camera.main;
             var cameraPosition = camera.transform.position;
             var cameraRotation = camera.transform.rotation;
@@ -1110,7 +1112,8 @@ namespace PowerFantasy.PlayMode.Tests
             yield return new WaitForSeconds(0.25f);
             Assert.That(runner.IsTargetLocked, Is.True);
             Assert.That(Vector3.Angle(runner.FighterModel.forward, towardDummy), Is.LessThan(2f));
-            AssertCameraAimsAt(camera, dummy.position);
+            AssertInView(camera, dummy.position);
+            AssertInView(camera, runner.FighterModel.position);
 
             SetKeys(Key.Escape);
             SetKeys();
@@ -1138,7 +1141,8 @@ namespace PowerFantasy.PlayMode.Tests
             Vector3 followForward = camera.transform.forward;
             SetKeys(Key.W);
             yield return new WaitForSeconds(0.25f);
-            AssertCameraAimsAt(camera, dummy.position);
+            AssertInView(camera, dummy.position);
+            AssertInView(camera, runner.FighterModel.position);
             Assert.That(runner.CurrentState.Position.Z, Is.GreaterThan(initial.Position.Z));
             Assert.That(Vector3.Angle(runner.CurrentState.Velocity.ToUnity(), followForward), Is.LessThan(2f));
             Assert.That(runner.CurrentState.LookRotation, Is.EqualTo(initial.LookRotation));
@@ -1167,12 +1171,93 @@ namespace PowerFantasy.PlayMode.Tests
             Assert.That(runner.LockedTargetIndex, Is.EqualTo(1));
         }
 
-        private static void AssertCameraAimsAt(Camera camera, Vector3 target)
+        [UnityTest]
+        [Category("Camera")]
+        public IEnumerator LockOn_ClimbingPastVerticalKeepsBothFightersFramed()
         {
-            Vector3 viewport = camera.WorldToViewportPoint(target);
-            Assert.That(viewport.z, Is.GreaterThan(camera.nearClipPlane));
-            Assert.That(viewport.x, Is.EqualTo(0.5f).Within(0.001f));
-            Assert.That(viewport.y, Is.EqualTo(0.5f).Within(0.001f));
+            Click("Play");
+            var runner = FindRunner();
+            SetKeys(Key.E);
+            SetKeys();
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            var target = runner.LockedTarget;
+            Assert.That(target, Is.Not.Null);
+            var view = Object.FindFirstObjectByType<FighterView>();
+            var camera = Camera.main;
+            var original = runner.CurrentState;
+            var current = typeof(FighterSimulationRunner).GetProperty(nameof(FighterSimulationRunner.CurrentState));
+            var previous = typeof(FighterSimulationRunner).GetProperty(nameof(FighterSimulationRunner.PreviousState));
+            Quaternion lastRotation = camera.transform.rotation;
+            foreach (float height in new[] { 12f, 30f, 58f, -40f })
+            {
+                var position = target.position + Vector3.up * height;
+                var state = new FighterState(position.ToNumerics(), System.Numerics.Vector3.Zero, original.LookRotation);
+                current.SetValue(runner, state);
+                previous.SetValue(runner, state);
+                view.SendMessage("LateUpdate");
+
+                AssertInView(camera, target.position);
+                AssertInView(camera, runner.FighterModel.position);
+                Vector3 playerViewport = camera.WorldToViewportPoint(runner.FighterModel.position);
+                Assert.That(playerViewport.y, Is.InRange(0.14f, 0.86f), $"Player height {height}");
+                Assert.That(Vector3.Dot(lastRotation * Vector3.right, camera.transform.right), Is.GreaterThan(0f));
+                lastRotation = camera.transform.rotation;
+            }
+        }
+
+        [UnityTest]
+        [Category("Hud")]
+        public IEnumerator CombinedCombatHudShowsDashAndStunRecoveryAndLoadsAudio()
+        {
+            Click("Play");
+            yield return null;
+            var runner = FindRunner();
+            var duelHud = GameObject.Find("Duel health");
+            Assert.That(duelHud, Is.Not.Null);
+            var playerHud = duelHud.transform.Find("Вы").GetComponent<RectTransform>();
+            Assert.That(playerHud.anchorMin, Is.EqualTo(new Vector2(0.5f, 0f)));
+            Assert.That(playerHud.Find("Dash charge 1/Fill").GetComponent<RectTransform>().anchorMax.x, Is.EqualTo(1f));
+            Assert.That(playerHud.Find("Dash charge 2/Fill").GetComponent<RectTransform>().anchorMax.x, Is.EqualTo(1f));
+            Assert.That(Object.FindFirstObjectByType<FlightCombatAudioView>(), Is.Not.Null);
+            foreach (string clip in new[] { "Atmosphere", "CombatPulse", "Wind", "Charge", "Dash", "Fire", "Interrupt" })
+                Assert.That(Resources.Load<AudioClip>($"StormRingAudio/{clip}"), Is.Not.Null, clip);
+
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                SetKeys(Key.E);
+                SetKeys();
+                yield return new WaitForFixedUpdate();
+                var target = runner.LockedTarget;
+                Assert.That(target, Is.Not.Null);
+                var stun = duelHud.transform.Find($"{target.name} status/Stun recovery");
+                Assert.That(stun.gameObject.activeSelf, Is.False);
+                PressAttack(mouse);
+                for (int tick = 0; tick < 100 && runner.HitCount == 0; tick++)
+                    yield return new WaitForFixedUpdate();
+                yield return null;
+                Assert.That(runner.HitCount, Is.EqualTo(1));
+                Assert.That(stun.gameObject.activeSelf, Is.True);
+                var bar = stun.Find("Stun countdown/Fill").GetComponent<RectTransform>();
+                float fraction = bar.anchorMax.x;
+                yield return new WaitForSeconds(0.2f);
+                Assert.That(bar.anchorMax.x, Is.LessThan(fraction));
+                yield return new WaitForSeconds(0.65f);
+                Assert.That(stun.gameObject.activeSelf, Is.False);
+
+                SetKeys(Key.LeftShift);
+                SetKeys();
+                yield return new WaitForFixedUpdate();
+                yield return null;
+                Assert.That(playerHud.Find("Dash charge 1/Fill").GetComponent<RectTransform>().anchorMax.x,
+                    Is.LessThan(1f));
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+            }
         }
 
         private static void AssertCoreColor(Camera camera, Texture2D pixels, Vector3 position, bool amber)

@@ -1,0 +1,18 @@
+Storm Ring audio credits
+
+Fire.wav is adapted from "Thunder.ogg" by Bidgee.
+Source: https://commons.wikimedia.org/wiki/File:Thunder.ogg
+License: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
+Changes: excerpt, mono conversion, filtering, and envelope.
+
+Charge.wav and Interrupt.wav are adapted from "Electrostatic Jacob's ladder.webm" by Dr. Antônio Carlos M. de Queiroz.
+Source: https://commons.wikimedia.org/wiki/File:Electrostatic_Jacob%27s_ladder.webm
+License of these two adapted audio files: Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/
+Changes: audio extraction, excerpts, mono conversion, filtering and loop crossfade for Charge, and envelope for Interrupt.
+
+Wind.wav and Dash.wav are adapted from "Howling wind.ogg" by Tvabutzku1234.
+Source: https://commons.wikimedia.org/wiki/File:Howling_wind.ogg
+License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Changes: excerpts, mono conversion, loop crossfade for Wind, and filtering and envelope for Dash.
+
+Atmosphere.wav and CombatPulse.wav were composed for Storm Ring and run in sync as the two music layers.
