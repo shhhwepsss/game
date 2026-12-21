@@ -9,14 +9,15 @@ namespace PowerFantasy.Simulation
 
         public int ShooterIndex => shooterSlot - 1;
         public bool IsEngaged => shooterSlot > 0;
+        public bool IsCharging => attack.ChargeRemaining > 0f;
         public float ChargeProgress => attack.ChargeRemaining > 0f
             ? 1f - attack.ChargeRemaining / chargingProfile.ChargeSeconds
             : 0f;
 
-        public void Engage(int shooter)
+        public void Engage(int shooter, float delay = 1.4f)
         {
             shooterSlot = shooter + 1;
-            timeBeforeCharge = 1.4f;
+            timeBeforeCharge = delay;
         }
 
         public void ReplaceDefeatedShooter(int shooter)

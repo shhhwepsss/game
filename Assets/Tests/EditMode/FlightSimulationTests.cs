@@ -83,6 +83,38 @@ namespace PowerFantasy.Simulation.Tests
         }
 
         [Test]
+        public void Step_DashChargesRefillIndependentlyAndBlockedPressesDoNotQueue()
+        {
+            var tuning = new FlightTuning(12f, 3f, 100f, dashSpeed: 10f, dashCooldown: 3f);
+            var start = new FighterState(Vector3.Zero, Vector3.Zero, Quaternion.Identity);
+            var press = new PlayerInputFrame(Vector3.UnitX, dashPressed: true, lookRotation: Quaternion.Identity);
+
+            var first = FlightSimulation.Step(start, press, tuning, 0.02f);
+            var blockedByCooldown = FlightSimulation.Step(first, press, tuning, 2f);
+            var second = FlightSimulation.Step(blockedByCooldown, press, tuning, 1f);
+            var blockedByEmpty = FlightSimulation.Step(second, press, tuning, 3f);
+            var refillWithoutPress = FlightSimulation.Step(blockedByEmpty, default, tuning, 4f);
+            var third = FlightSimulation.Step(refillWithoutPress, press, tuning, 0.02f);
+            var fourth = FlightSimulation.Step(third, press, tuning, 3f);
+
+            Assert.That(start.DashCharges, Is.EqualTo(2));
+            Assert.That(first.Velocity.X, Is.EqualTo(10f));
+            Assert.That(blockedByCooldown.DashCooldownRemaining, Is.EqualTo(1f));
+            Assert.That(blockedByCooldown.DashCount, Is.EqualTo(1));
+            Assert.That(second.Velocity.X, Is.EqualTo(10f));
+            Assert.That(blockedByEmpty.Velocity.X, Is.EqualTo(3f));
+            Assert.That(blockedByEmpty.DashCharges, Is.Zero);
+            Assert.That(blockedByEmpty.DashCount, Is.EqualTo(2));
+            Assert.That(blockedByEmpty.DashFirstRechargeRemaining, Is.EqualTo(4f));
+            Assert.That(blockedByEmpty.DashSecondRechargeRemaining, Is.EqualTo(7f));
+            Assert.That(refillWithoutPress.Velocity.X, Is.Zero);
+            Assert.That(refillWithoutPress.DashCharges, Is.EqualTo(1));
+            Assert.That(third.Velocity.X, Is.EqualTo(10f));
+            Assert.That(fourth.Velocity.X, Is.EqualTo(10f));
+            Assert.That(fourth.DashCount, Is.EqualTo(4));
+        }
+
+        [Test]
         public void Step_WithRepeatedDash_BlocksUntilCooldownExpires()
         {
             var start = new FighterState(Vector3.Zero, Vector3.Zero, Quaternion.Identity);

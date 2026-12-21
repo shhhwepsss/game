@@ -24,7 +24,7 @@ $portableModules = @('Arena', 'Combat', 'FlightControls')
 $pathModules = [ordered]@{
     '^Assets/Scripts/Simulation/FlightSimulation\.cs$|^Assets/Tests/EditMode/FlightSimulationTests\.cs$' = 'FlightControls'
     '^Assets/Scripts/Simulation/ArenaBounds\.cs$|^Assets/Tests/EditMode/ArenaBoundsTests\.cs$|^Assets/Scripts/View/ArenaBoundaryView\.cs$' = 'Arena'
-    '^Assets/Scripts/Simulation/(EnergyAttackCycle|EnergyBoltSimulation|SentinelState|SentinelTeamState)\.cs$|^Assets/Tests/EditMode/EnergyBoltSimulationTests\.cs$|^Assets/Scripts/View/EnergyAttackView\.cs$' = 'Combat'
+    '^Assets/Scripts/Simulation/(EnergyAttackCycle|EnergyBoltSimulation|SentinelState|SentinelTeamState)\.cs$|^Assets/Tests/EditMode/(EnergyBoltSimulation|SentinelCombat)Tests\.cs$|^Assets/Scripts/View/(EnergyAttack|FlightCombatAudio)View\.cs$|^Assets/Audio/' = 'Combat'
     '^Assets/Scripts/Simulation/SimulationMath\.cs$|^Assets/Scripts/Bridge/SimulationVectors\.cs$' = $portableModules
     '^Assets/Scripts/Bridge/PlayerInputReader\.cs$|^Assets/InputSystem_Actions\.inputactions$|^ProjectSettings/InputManager\.asset$' = @('FlightControls', 'Camera', 'Combat', 'TargetLock')
     '^Assets/Scripts/View/Fighter(View|MotionView)\.cs$' = @('Camera', 'FlightControls')
@@ -131,6 +131,16 @@ $failures = foreach ($run in $runs) {
     $launch = [System.Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $UnityPath).Path)
     $launch.UseShellExecute = $false
     $launch.CreateNoWindow = $true
+    if ($IsWindows -and -not $launch.Environment['ALLUSERSPROFILE']) {
+        # Some Windows launchers omit ALLUSERSPROFILE, which Unity Package Manager uses for both config paths.
+        $upmConfigRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Unity/config'
+        if (-not $launch.Environment['UPM_GLOBAL_CONFIG_FILE']) {
+            $launch.Environment['UPM_GLOBAL_CONFIG_FILE'] = Join-Path $upmConfigRoot 'upmconfig.toml'
+        }
+        if (-not $launch.Environment['UPM_CONFIG_FILE']) {
+            $launch.Environment['UPM_CONFIG_FILE'] = Join-Path $upmConfigRoot 'upm-config.json'
+        }
+    }
     foreach ($argument in $arguments) { $launch.ArgumentList.Add($argument) }
     $process = [System.Diagnostics.Process]::Start($launch)
     try {

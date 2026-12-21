@@ -8,6 +8,7 @@ namespace PowerFantasy.Runtime
     public sealed class FighterSimulationRunner : MonoBehaviour
     {
         public const int PlayerMaxHealth = 5;
+        public const float EnemyStunSeconds = SentinelState.StunSeconds;
         private const int EnemyMaxHealth = 3;
         private const float BurstInterval = 0.16f;
         private const float TargetRadius = 1.35f;
@@ -19,12 +20,13 @@ namespace PowerFantasy.Runtime
         private readonly List<EnergyBolt> enemyBolts = new List<EnergyBolt>();
         private EnergyAttackCycle attackCycle;
         private SentinelTeamState sentinelTeam;
+        private SentinelTeamState supportingAttack;
         private Enemy[] enemies;
         private FighterState spawnState;
         private int selectedEnemy = -1;
         private int nextBoltId;
-        private int burstShotsRemaining;
-        private float timeToBurstShot;
+        private int primaryCharges;
+        private Vector3 observedPlayerVelocity;
 
         public FighterState CurrentState { get; private set; }
         public FighterState PreviousState { get; private set; }
@@ -40,9 +42,11 @@ namespace PowerFantasy.Runtime
         public int EnemyCount => enemies.Length;
         public CombatDifficulty RoundDifficulty { get; private set; } = CombatDifficulty.Normal;
         public bool RoundFinished => PlayerHealth == 0 || EnemyHealth == 0;
+        public bool IsCombatEngaged => HitCount > 0;
         public float ChargeProgress => attackCycle.ChargeRemaining > 0f
             ? 1f - attackCycle.ChargeRemaining / settings.BoltChargeSeconds
             : 0f;
+        public bool IsPlayerCharging => IsInitializedAndFighting && attackCycle.ChargeRemaining > 0f;
         public int HitCount { get; private set; }
         public int InterruptCount { get; private set; }
         public Vector3 LastInterruptPoint { get; private set; }
@@ -50,15 +54,21 @@ namespace PowerFantasy.Runtime
         public Vector3 LastHitPoint { get; private set; }
         public int PlayerHitCount { get; private set; }
         public Vector3 LastPlayerHitPoint { get; private set; }
+        public event System.Action<Vector3, bool> BoltFired;
+
+        private bool IsInitializedAndFighting => input != null && !RoundFinished;
 
         public Transform GetEnemyModel(int index) => enemies[index].Model;
         public int GetEnemyHealth(int index) => enemies[index].Health;
         public int GetEnemyMaxHealth(int index) => enemies[index].MaxHealth;
         public bool CanSeeEnemy(int index) => IsVisible(enemies[index]);
         public SentinelAttackKind GetEnemyAttackKind(int index) => enemies[index].AttackKind;
-        public float GetEnemyChargeProgress(int index) => index == sentinelTeam.ShooterIndex && enemies[index].Health > 0
-            ? sentinelTeam.ChargeProgress
-            : 0f;
+        public float GetEnemyStunRemaining(int index) => enemies[index].StunRemaining;
+        public bool IsEnemyCharging(int index) => IsInitializedAndFighting && enemies[index].Health > 0 &&
+            (index == sentinelTeam.ShooterIndex && sentinelTeam.IsCharging ||
+             index == supportingAttack.ShooterIndex && supportingAttack.IsCharging);
+        public float GetEnemyChargeProgress(int index) => !IsEnemyCharging(index) ? 0f :
+            index == sentinelTeam.ShooterIndex ? sentinelTeam.ChargeProgress : supportingAttack.ChargeProgress;
 
         internal void Initialize(
             PlayerInputReader reader, FlightPrototypeSettings prototypeSettings,
@@ -74,7 +84,7 @@ namespace PowerFantasy.Runtime
             for (int index = 0; index < roster.Length; index++)
             {
                 var member = roster[index];
-                Vector3 flank = index % 2 == 0 ? Vector3.left : Vector3.right;
+                int flank = index % 2 == 0 ? -1 : 1;
                 enemies[index] = new Enemy(member.model, flank, member.attack);
             }
             ResetRound();
@@ -89,10 +99,11 @@ namespace PowerFantasy.Runtime
             selectedEnemy = -1;
             attackCycle = default;
             sentinelTeam = default;
+            supportingAttack = default;
             activeBolts.Clear();
             enemyBolts.Clear();
-            burstShotsRemaining = 0;
-            timeToBurstShot = 0f;
+            primaryCharges = 0;
+            observedPlayerVelocity = Vector3.zero;
             PlayerHealth = PlayerMaxHealth;
             EnemyHealth = EnemyMaxHealth * enemies.Length;
             foreach (var enemy in enemies)
@@ -116,8 +127,11 @@ namespace PowerFantasy.Runtime
                 settings.ReadArenaTuning());
 
             Vector3 playerCenter = CurrentState.Position.ToUnity() + Vector3.up * 0.35f;
+            observedPlayerVelocity = Vector3.Lerp(observedPlayerVelocity, CurrentState.Velocity.ToUnity(),
+                1f - Mathf.Exp(-deltaTime / 0.18f));
             for (int index = 0; index < enemies.Length; index++)
-                enemies[index].Advance(sentinelTeam.IsEngaged && index != sentinelTeam.ShooterIndex, deltaTime);
+                enemies[index].Advance(sentinelTeam.IsEngaged, IsEnemyCharging(index), playerCenter,
+                    activeBolts, RoundDifficulty, deltaTime);
 
             AdvancePlayerBolts(deltaTime);
             UpdateTargetSelection();
@@ -134,56 +148,108 @@ namespace PowerFantasy.Runtime
 
         private void AdvanceSentinelAttack(Vector3 playerCenter, float deltaTime)
         {
-            if (!sentinelTeam.IsEngaged)
+            if (!sentinelTeam.IsEngaged && !supportingAttack.IsEngaged && IsCombatEngaged)
+                sentinelTeam.Engage(FindNextLivingEnemy(0));
+
+            bool wasCharging = sentinelTeam.IsCharging;
+            AdvanceAttack(ref sentinelTeam, playerCenter, deltaTime, true);
+            if (!wasCharging && sentinelTeam.IsCharging && ++primaryCharges % 3 == 0)
+                ScheduleSupportingAttack(playerCenter);
+
+            AdvanceAttack(ref supportingAttack, playerCenter, deltaTime, false);
+        }
+
+        private void ScheduleSupportingAttack(Vector3 playerCenter)
+        {
+            if (supportingAttack.IsEngaged)
                 return;
 
-            int shooter = sentinelTeam.ShooterIndex;
+            int primary = sentinelTeam.ShooterIndex;
+            Vector3 primaryDirection = (enemies[primary].Center - playerCenter).normalized;
+            int partner = -1;
+            float widestAngle = 0.86f;
+            for (int index = 0; index < enemies.Length; index++)
+            {
+                var candidate = enemies[index];
+                if (index == primary || candidate.Health == 0 || candidate.StunRemaining > 0f)
+                    continue;
+
+                float alignment = Vector3.Dot(primaryDirection, (candidate.Center - playerCenter).normalized);
+                if (alignment < widestAngle)
+                {
+                    partner = index;
+                    widestAngle = alignment;
+                }
+            }
+
+            if (partner >= 0)
+                supportingAttack.Engage(partner, 0.15f);
+        }
+
+        private void AdvanceAttack(ref SentinelTeamState team, Vector3 playerCenter, float deltaTime, bool primary)
+        {
+            if (!team.IsEngaged)
+                return;
+
+            int shooter = team.ShooterIndex;
             var enemy = enemies[shooter];
             if (enemy.Health == 0)
             {
-                burstShotsRemaining = 0;
-                timeToBurstShot = 0f;
-                sentinelTeam.ReplaceDefeatedShooter(FindNextLivingEnemy(shooter));
+                if (primary)
+                    team.ReplaceDefeatedShooter(FindNextLivingEnemy(shooter, excluded: supportingAttack.ShooterIndex));
+                else
+                    team = default;
                 return;
             }
+            if (enemy.StunRemaining > 0f)
+                return;
 
             var profile = SentinelAttackProfile.For(enemy.AttackKind, RoundDifficulty);
-            if (burstShotsRemaining > 0)
+            Vector3 aim = SentinelState.LeadAim(enemy.Center.ToNumerics(), playerCenter.ToNumerics(),
+                observedPlayerVelocity.ToNumerics(), profile.BoltSpeed, RoundDifficulty).ToUnity();
+            if (enemy.BurstShotsRemaining > 0)
             {
-                timeToBurstShot -= deltaTime;
-                if (timeToBurstShot <= 0f)
-                    ReleaseEnemyShot(enemy, playerCenter, profile, shooter);
+                enemy.TimeToBurstShot -= deltaTime;
+                if (enemy.TimeToBurstShot <= 0f)
+                    ReleaseEnemyShot(ref team, enemy, aim, profile, shooter, primary);
             }
-            else if (sentinelTeam.Step(deltaTime, profile))
+            else if (team.Step(deltaTime, profile))
             {
-                burstShotsRemaining = profile.BoltCount;
-                ReleaseEnemyShot(enemy, playerCenter, profile, shooter);
+                enemy.BurstShotsRemaining = profile.BoltCount;
+                ReleaseEnemyShot(ref team, enemy, aim, profile, shooter, primary);
             }
-            else if (sentinelTeam.ChargeProgress > 0f)
+            else if (team.IsCharging)
             {
-                enemy.Face(playerCenter);
+                enemy.Face(aim);
             }
         }
 
-        private void ReleaseEnemyShot(Enemy enemy, Vector3 playerCenter, SentinelAttackProfile profile, int shooter)
+        private void ReleaseEnemyShot(ref SentinelTeamState team, Enemy enemy, Vector3 aim,
+            SentinelAttackProfile profile, int shooter, bool primary)
         {
-            enemy.Face(playerCenter);
+            enemy.Face(aim);
             Vector3 muzzle = enemy.Center + enemy.Model.forward * 0.7f;
             enemyBolts.Add(EnergyBoltSimulation.Fire(++nextBoltId, muzzle.ToNumerics(),
                 (muzzle + enemy.Model.forward).ToNumerics(),
                 profile.BoltSpeed, 5f, profile.Damage, enemy.AttackKind));
-            burstShotsRemaining--;
-            timeToBurstShot = BurstInterval;
-            if (burstShotsRemaining == 0)
-                sentinelTeam.PassTurn(FindNextLivingEnemy(shooter));
+            BoltFired?.Invoke(muzzle, true);
+            enemy.BurstShotsRemaining--;
+            enemy.TimeToBurstShot = BurstInterval;
+            if (enemy.BurstShotsRemaining != 0)
+                return;
+
+            if (primary)
+                team.PassTurn(FindNextLivingEnemy(shooter, excluded: supportingAttack.ShooterIndex));
+            else
+                team = default;
         }
 
-        private int FindNextLivingEnemy(int previous, int direction = -1)
+        private int FindNextLivingEnemy(int previous, int direction = -1, int excluded = -1)
         {
             for (int offset = 1; offset <= enemies.Length; offset++)
             {
                 int candidate = (previous + direction * offset + enemies.Length) % enemies.Length;
-                if (enemies[candidate].Health > 0)
+                if (candidate != excluded && enemies[candidate].Health > 0)
                     return candidate;
             }
             return -1;
@@ -206,7 +272,8 @@ namespace PowerFantasy.Runtime
                 return;
             }
 
-            if (!IsVisible(enemies[selectedEnemy]))
+            if (enemies[selectedEnemy].Health == 0 ||
+                !FollowTargetWithCamera && !IsVisible(enemies[selectedEnemy]))
             {
                 ClearLock();
                 return;
@@ -232,7 +299,8 @@ namespace PowerFantasy.Runtime
 
         private void LateUpdate()
         {
-            if (IsTargetLocked && !IsVisible(enemies[selectedEnemy]))
+            if (IsTargetLocked && !(FollowTargetWithCamera
+                    ? IsUnobstructed(enemies[selectedEnemy]) : IsVisible(enemies[selectedEnemy])))
                 ClearLock();
         }
 
@@ -250,10 +318,12 @@ namespace PowerFantasy.Runtime
             Vector3 core = enemy.Model.position;
             Vector3 point = flightCamera.WorldToViewportPoint(core);
             return point.z >= flightCamera.nearClipPlane && point.z <= flightCamera.farClipPlane &&
-                point.x >= 0f && point.x <= 1f && point.y >= 0f && point.y <= 1f &&
-                !Physics.Linecast(flightCamera.transform.position, core, Physics.DefaultRaycastLayers,
-                    QueryTriggerInteraction.Ignore);
+                point.x >= 0f && point.x <= 1f && point.y >= 0f && point.y <= 1f && IsUnobstructed(enemy);
         }
+
+        private bool IsUnobstructed(Enemy enemy) => enemy.Health > 0 &&
+            !Physics.Linecast(flightCamera.transform.position, enemy.Model.position, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
 
         private int FindClosestToAim()
         {
@@ -286,6 +356,7 @@ namespace PowerFantasy.Runtime
             Vector3 aim = IsTargetLocked ? enemies[selectedEnemy].Center : FindCrosshairAim();
             activeBolts.Add(EnergyBoltSimulation.Fire(++nextBoltId, muzzle.ToNumerics(), aim.ToNumerics(), settings.BoltSpeed,
                 settings.BoltLifetime));
+            BoltFired?.Invoke(muzzle, false);
         }
 
         private Vector3 FindCrosshairAim()
@@ -348,7 +419,8 @@ namespace PowerFantasy.Runtime
                     EnemyHealth--;
                     if (!sentinelTeam.IsEngaged && EnemyHealth > 0)
                         sentinelTeam.Engage(FindNextLivingEnemy(hitEnemy, direction: 1));
-                    RecordInterrupt(hitEnemy, enemy.Model.position);
+                    if (!RecordInterrupt(hitEnemy, enemy.Model.position))
+                        enemy.Stun();
                     HitCount++;
                     LastHitEnemyIndex = hitEnemy;
                     LastHitPoint = closestHit.Bolt.Position.ToUnity();
@@ -360,14 +432,18 @@ namespace PowerFantasy.Runtime
             }
         }
 
-        private void RecordInterrupt(int hitEnemy, Vector3 targetPosition)
+        private bool RecordInterrupt(int hitEnemy, Vector3 targetPosition)
         {
-            if (!sentinelTeam.TryInterrupt(hitEnemy))
-                return;
+            if (sentinelTeam.TryInterrupt(hitEnemy))
+                sentinelTeam.PassTurn(FindNextLivingEnemy(hitEnemy, excluded: supportingAttack.ShooterIndex));
+            else if (supportingAttack.TryInterrupt(hitEnemy))
+                supportingAttack = default;
+            else
+                return false;
 
-            sentinelTeam.PassTurn(FindNextLivingEnemy(hitEnemy));
             InterruptCount++;
             LastInterruptPoint = targetPosition + Vector3.up * 1.3f;
+            return true;
         }
 
         private void AdvanceEnemyBolts(Vector3 playerCenter, float deltaTime)
@@ -401,19 +477,22 @@ namespace PowerFantasy.Runtime
             public readonly SentinelAttackKind AttackKind;
             private readonly Vector3 spawn;
             private readonly Quaternion spawnRotation;
-            private readonly Vector3 flankDirection;
+            private readonly int flankSide;
             private SentinelState movement;
             public int Health { get; private set; }
             public int MaxHealth => EnemyMaxHealth;
             public Vector3 Displacement { get; private set; }
             public Vector3 Center => Model.position + Vector3.up * 0.25f;
+            public float StunRemaining => movement.StunRemaining;
+            public int BurstShotsRemaining { get; set; }
+            public float TimeToBurstShot { get; set; }
 
-            public Enemy(Transform model, Vector3 flank, SentinelAttackKind kind)
+            public Enemy(Transform model, int flank, SentinelAttackKind kind)
             {
                 Model = model;
                 spawn = model.position;
                 spawnRotation = model.rotation;
-                flankDirection = flank;
+                flankSide = flank;
                 AttackKind = kind;
             }
 
@@ -424,22 +503,44 @@ namespace PowerFantasy.Runtime
                 Health = EnemyMaxHealth;
                 movement = default;
                 Displacement = Vector3.zero;
+                BurstShotsRemaining = 0;
+                TimeToBurstShot = 0f;
             }
 
-            public void Advance(bool flanking, float deltaTime)
+            public void Advance(bool engaged, bool charging, Vector3 playerCenter,
+                List<EnergyBolt> incomingBolts, CombatDifficulty difficulty, float deltaTime)
             {
-                Vector3 previousPosition = Model.position;
-                if (flanking && Health > 0)
-                    movement.StepFlank(deltaTime);
-                Model.position = spawn + flankDirection * movement.FlankDistance;
-                Displacement = Model.position - previousPosition;
+                Displacement = Vector3.zero;
+                movement.AdvanceClock(deltaTime);
+                if (!engaged || Health == 0 || StunRemaining > 0f)
+                    return;
+
+                if (!charging)
+                {
+                    foreach (var bolt in incomingBolts)
+                        if (movement.TryDodge(bolt, Center.ToNumerics(), flankSide, difficulty))
+                            break;
+                }
+
+                Displacement = movement.Move(Model.position.ToNumerics(), playerCenter.ToNumerics(),
+                    flankSide, charging, deltaTime).ToUnity();
+                Model.position += Displacement;
+            }
+
+            public void Stun()
+            {
+                if (Health > 0)
+                    movement.Stun();
             }
 
             public void TakeHit()
             {
                 Health = SentinelState.ApplyHits(Health, 1);
                 if (Health == 0)
+                {
+                    movement = default;
                     Model.gameObject.SetActive(false);
+                }
             }
 
             public void Face(Vector3 aim)

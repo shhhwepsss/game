@@ -19,7 +19,8 @@ MonoBehaviour:
   boostMaximumSpeed: 50
   brakeDeceleration: 90
   dashSpeed: 95
-  dashCooldown: 0.45
+  dashCooldown: 3
+  dashRechargeSeconds: 10
   arenaCenter: {x: 0, y: 35, z: 0}
   arenaRadius: 300
   softThreshold: 0.9

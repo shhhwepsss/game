@@ -21,15 +21,16 @@ namespace PowerFantasy.Runtime
             visuals.Initialize(stormStone, boundaryShader);
             Transform fighter = visuals.CreateFighter(transform, fighterCoreShader).transform;
             Transform dummy = visuals.CreateDummy(transform, spawn + new Vector3(13.7f, 7.1f, 25f), fighterCoreShader).transform;
+            dummy.name = "Sable";
             Transform secondSentinel = visuals.CreateDummy(
                 transform, spawn + new Vector3(22f, 8f, 29f), fighterCoreShader).transform;
-            secondSentinel.name = "Amber Sentinel 2";
+            secondSentinel.name = "Vesper";
             Transform burstSentinel = visuals.CreateDummy(transform, spawn + new Vector3(-36f, 15f, 64f),
                 fighterCoreShader, SentinelAttackKind.Burst).transform;
-            burstSentinel.name = "Burst Sentinel";
+            burstSentinel.name = "Kestrel";
             Transform heavySentinel = visuals.CreateDummy(transform, spawn + new Vector3(42f, 30f, 74f),
                 fighterCoreShader, SentinelAttackKind.Heavy).transform;
-            heavySentinel.name = "Heavy Sentinel";
+            heavySentinel.name = "Bastion";
             gameObject.AddComponent<StormRingGeometry>().Initialize(
                 arena.Radius, spawn, dummy.position, burstSentinel.position, heavySentinel.position, stormStone);
 
@@ -44,10 +45,11 @@ namespace PowerFantasy.Runtime
                 (heavySentinel, SentinelAttackKind.Heavy));
 
             var view = gameObject.AddComponent<FighterView>();
-            view.Initialize(simulation, flightCamera.transform);
+            view.Initialize(simulation, flightCamera);
             gameObject.AddComponent<FighterMotionView>().Initialize(simulation);
             gameObject.AddComponent<EnergyAttackView>().Initialize(simulation);
-            gameObject.AddComponent<DuelHudView>().Initialize(simulation, flightCamera);
+            gameObject.AddComponent<FlightCombatAudioView>().Initialize(simulation);
+            gameObject.AddComponent<DuelHudView>().Initialize(simulation, flightCamera, settings.DashRechargeSeconds);
             gameObject.AddComponent<TargetLockView>().Initialize(simulation, flightCamera);
             gameObject.AddComponent<ArenaBoundaryView>().Initialize(simulation, settings, boundaryShader, flightCamera);
 
